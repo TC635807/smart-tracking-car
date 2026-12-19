@@ -26,7 +26,7 @@ if (-not $OpenOCD) {
     }
 }
 
-$RelElf = "build/$Preset/basic_car.elf"
+$RelElf = "build/$Preset/ackman.elf"
 
 Push-Location $ProjectDir
 try {

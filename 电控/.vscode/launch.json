@@ -4,7 +4,7 @@
     {
       "name": "Debug STM32F103RC (OpenOCD)",
       "cwd": "${workspaceFolder}",
-      "executable": "${workspaceFolder}/build/debug/basic_car.elf",
+      "executable": "${workspaceFolder}/build/debug/ackman.elf",
       "request": "launch",
       "type": "cortex-debug",
       "servertype": "openocd",

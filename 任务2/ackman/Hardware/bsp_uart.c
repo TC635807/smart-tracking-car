@@ -187,11 +187,38 @@ void Debug_Uart_ReportStatus(void)
 
 void Debug_Uart_ReportPeriodic(void)
 {
-  if (Cmd_ReportEnabled() == 0u)
+  uint8_t mode = Cmd_ReportEnabled();
+
+  if (mode == 0u)
   {
     return;
   }
 
+  /* 模式 2（默认）：VOFA+ FireWater 波形格式（14 通道：左轮 7 路 + 右轮 7 路）
+   * 通道 0~6  (左轮): tgt_rpm, real_rpm, err, P, I, D, out(%)
+   * 通道 7~13 (右轮): tgt_rpm, real_rpm, err, P, I, D, out(%)
+   */
+  if (mode == 2u)
+  {
+    Debug_Printf("PID:%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f\r\n",
+                 (double)MOTOR_PID_RPM[0].target[NOW],
+                 (double)CAR_MOTOR[0].REAL_RPM,
+                 (double)MOTOR_PID_RPM[0].err[NOW],
+                 (double)MOTOR_PID_RPM[0].pout,
+                 (double)MOTOR_PID_RPM[0].iout,
+                 (double)MOTOR_PID_RPM[0].dout,
+                 (double)MOTOR_PID_RPM[0].output,
+                 (double)MOTOR_PID_RPM[1].target[NOW],
+                 (double)CAR_MOTOR[1].REAL_RPM,
+                 (double)MOTOR_PID_RPM[1].err[NOW],
+                 (double)MOTOR_PID_RPM[1].pout,
+                 (double)MOTOR_PID_RPM[1].iout,
+                 (double)MOTOR_PID_RPM[1].dout,
+                 (double)MOTOR_PID_RPM[1].output);
+    return;
+  }
+
+  /* 模式 1：原有文本格式（ENC + CHS） */
   Debug_Printf("ENC cnt L=%ld R=%ld d L=%d R=%d | v L=%.3f R=%.3f m/s | "
                "rpm L=%.1f R=%.1f\r\n",
                (long)Encoder_GetTotalCounts(ENCODER_LEFT),

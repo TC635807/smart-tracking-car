@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(basic_car LANGUAGES C ASM)
+project(ackman LANGUAGES C ASM)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -9,25 +9,60 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 set(LINKER_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/STM32F103RCTx_FLASH.ld")
 
-set(APP_SOURCES
-    Src/app.c
-    Src/board.c
-    Src/main.c
-    Src/car_settings.c
-    Src/system_stm32f1xx.c
-    Src/bluetooth.c
-    Src/oled.c
-    Src/remote.c
-    Src/serial_config.c
+set(CORE_SOURCES
+    Core/Src/main.c
+    Core/Src/gpio.c
+    Core/Src/freertos.c
+    Core/Src/tim.c
+    Core/Src/usart.c
+    Core/Src/stm32f1xx_it.c
+    Core/Src/stm32f1xx_hal_msp.c
+    Core/Src/stm32f1xx_hal_timebase_tim.c
+    Core/Src/system_stm32f1xx.c
 )
 
 set(HAL_SOURCES
     Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal.c
     Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_cortex.c
     Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_dma.c
+    Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_exti.c
+    Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_flash.c
+    Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_flash_ex.c
     Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_gpio.c
+    Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_gpio_ex.c
+    Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_pwr.c
     Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_rcc.c
+    Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_rcc_ex.c
+    Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_tim.c
+    Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_tim_ex.c
     Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_uart.c
+)
+
+set(FREERTOS_SOURCES
+    Middlewares/Third_Party/FreeRTOS/Source/croutine.c
+    Middlewares/Third_Party/FreeRTOS/Source/event_groups.c
+    Middlewares/Third_Party/FreeRTOS/Source/list.c
+    Middlewares/Third_Party/FreeRTOS/Source/queue.c
+    Middlewares/Third_Party/FreeRTOS/Source/stream_buffer.c
+    Middlewares/Third_Party/FreeRTOS/Source/tasks.c
+    Middlewares/Third_Party/FreeRTOS/Source/timers.c
+    Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2/cmsis_os2.c
+    Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.c
+    Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM3/port.c
+)
+
+set(APP_SOURCES
+    Hardware/bsp_encoder.c
+    Hardware/bsp_motor.c
+    Hardware/bsp_uart.c
+    Hardware/bsp_bluetooth.c
+    Hardware/bsp_oled.c
+    User/init.c
+    User/pid.c
+    User/chassis.c
+    User/cmd.c
+    User/display.c
+    task2/task2.c
 )
 
 set(STARTUP_SOURCES
@@ -35,8 +70,10 @@ set(STARTUP_SOURCES
 )
 
 add_executable(${PROJECT_NAME}
-    ${APP_SOURCES}
+    ${CORE_SOURCES}
     ${HAL_SOURCES}
+    ${FREERTOS_SOURCES}
+    ${APP_SOURCES}
     ${STARTUP_SOURCES}
 )
 
@@ -46,10 +83,17 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE
-    Inc
+    Core/Inc
+    Hardware
+    User
+    task2
     Drivers/STM32F1xx_HAL_Driver/Inc
+    Drivers/STM32F1xx_HAL_Driver/Inc/Legacy
     Drivers/CMSIS/Include
     Drivers/CMSIS/Device/ST/STM32F1xx/Include
+    Middlewares/Third_Party/FreeRTOS/Source/include
+    Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2
+    Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM3
 )
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE

@@ -21,8 +21,8 @@ extern "C" {
 /* 命令扫描周期（ms），串口任务按这个周期调用 Debug_Uart_Process() */
 #define UART_CMD_SCAN_PERIOD_MS         10u
 
-/* 编码器/轮速上报周期（ms），由串口任务分频调用 */
-#define UART_ENCODER_REPORT_PERIOD_MS   100u
+/* 编码器/轮速/VOFA+ 波形上报周期（ms），由串口任务分频调用（50ms = 20Hz） */
+#define UART_ENCODER_REPORT_PERIOD_MS   50u
 
 /* 发送缓冲区大小与单次发送超时（ms） */
 #define UART_TX_BUF_SIZE                320u

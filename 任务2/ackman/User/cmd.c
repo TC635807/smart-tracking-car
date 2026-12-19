@@ -30,7 +30,7 @@
 static char s_tx_buf_uart[CMD_PRINT_BUF_SIZE];
 static char s_tx_buf_bt[CMD_PRINT_BUF_SIZE];
 
-static uint8_t s_report_enable = 1u;      /* USART1 周期上报，默认开 */
+static uint8_t s_report_enable = 2u;      /* USART1 周期上报：0=关，1=文本，2=VOFA+波形（默认） */
 static uint8_t s_telemetry_enable = 0u;   /* 蓝牙 PID 遥测帧，默认关 */
 
 /* ============================ 内部函数 ============================ */
@@ -503,17 +503,32 @@ void Cmd_ExecLine(Cmd_Source src, char *line)
     return;
   }
 
-  /* ---------------- R：周期上报开关 ---------------- */
+  /* ---------------- R：周期上报开关（0=关，1=文本，2=VOFA+波形） ---------------- */
   if (strcmp(cmd, "R") == 0)
   {
+    int mode;
     if (arg1 == NULL)
     {
-      Cmd_Printf(src, "[ERR] usage: R <0|1>\r\n");
+      Cmd_Printf(src, "[ERR] usage: R <0|1|2> (0=off, 1=text, 2=vofa)\r\n");
       return;
     }
 
-    s_report_enable = (uint8_t)((atoi(arg1) != 0) ? 1u : 0u);
-    Cmd_Printf(src, "[OK] REPORT %s\r\n", (s_report_enable != 0u) ? "ON" : "OFF");
+    mode = atoi(arg1);
+    if (mode <= 0)
+    {
+      s_report_enable = 0u;
+      Cmd_Printf(src, "[OK] REPORT OFF\r\n");
+    }
+    else if (mode == 2)
+    {
+      s_report_enable = 2u;
+      Cmd_Printf(src, "[OK] REPORT VOFA (FireWater)\r\n");
+    }
+    else
+    {
+      s_report_enable = 1u;
+      Cmd_Printf(src, "[OK] REPORT TEXT\r\n");
+    }
     return;
   }
 
