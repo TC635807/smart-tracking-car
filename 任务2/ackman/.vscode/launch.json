@@ -1,0 +1,25 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Cortex Debug (ST-Link OpenOCD)",
+            "cwd": "${workspaceFolder}",
+            "executable": "build/Debug/ackman.elf",
+            "request": "launch",
+            "type": "cortex-debug",
+            "runToEntryPoint": "main",
+            "servertype": "openocd",
+            "device": "STM32F103RC",
+            "interface": "swd",
+            "configFiles": [
+                "interface/stlink.cfg",
+                "target/stm32f1x.cfg"
+            ],
+            "openOCDPreConfigLaunchCommands": [
+                "transport select swd",
+                "reset_config none"
+            ],
+            "svdFile": "D:/keil5/packs/Keil/STM32F1xx_DFP/2.0.0/SVD/STM32F103xx.svd"
+        }
+    ]
+}

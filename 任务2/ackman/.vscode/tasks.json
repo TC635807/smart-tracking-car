@@ -1,0 +1,55 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build (GCC)",
+            "type": "process",
+            "command": "D:/eide-tools/python312/python.exe",
+            "args": [
+                "eide_gcc/build_gcc.py"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": "$gcc"
+        },
+        {
+            "label": "Flash (OpenOCD ST-Link SWD)",
+            "type": "process",
+            "dependsOn": "Build (GCC)",
+            "command": "D:/eide-tools/xpack-openocd-0.12.0-7/bin/openocd.exe",
+            "args": [
+                "-f",
+                "interface/stlink.cfg",
+                "-f",
+                "target/stm32f1x.cfg",
+                "-c",
+                "transport select swd",
+                "-c",
+                "reset_config none",
+                "-c",
+                "program build/Debug/ackman.elf verify reset exit"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "Verify Activity 1 (Python)",
+            "type": "process",
+            "command": "D:/eide-tools/python312/python.exe",
+            "args": [
+                "tests/verify_activity1.py"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": []
+        }
+    ]
+}

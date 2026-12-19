@@ -1,0 +1,157 @@
+version: "4.1"
+name: ackman
+type: ARM
+deviceName: STM32F103RC
+packDir: null
+srcDirs: []
+virtualFolder:
+  name: <virtual_root>
+  files: []
+  folders:
+    - name: Startup
+      files:
+        - path: eide_gcc/startup_stm32f103xe_gcc.s
+      folders: []
+    - name: Application/User/Core
+      files:
+        - path: Core/Src/main.c
+        - path: Core/Src/gpio.c
+        - path: Core/Src/freertos.c
+        - path: Core/Src/tim.c
+        - path: Core/Src/usart.c
+        - path: Core/Src/stm32f1xx_it.c
+        - path: Core/Src/stm32f1xx_hal_msp.c
+        - path: Core/Src/stm32f1xx_hal_timebase_tim.c
+        - path: Core/Src/system_stm32f1xx.c
+      folders: []
+    - name: Drivers/STM32F1xx_HAL_Driver
+      files:
+        - path: Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_gpio_ex.c
+        - path: Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_tim.c
+        - path: Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_tim_ex.c
+        - path: Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal.c
+        - path: Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_rcc.c
+        - path: Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_rcc_ex.c
+        - path: Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_gpio.c
+        - path: Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_dma.c
+        - path: Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_cortex.c
+        - path: Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_pwr.c
+        - path: Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_flash.c
+        - path: Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_flash_ex.c
+        - path: Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_exti.c
+        - path: Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_uart.c
+      folders: []
+    - name: Middlewares/FreeRTOS
+      files:
+        - path: Middlewares/Third_Party/FreeRTOS/Source/croutine.c
+        - path: Middlewares/Third_Party/FreeRTOS/Source/event_groups.c
+        - path: Middlewares/Third_Party/FreeRTOS/Source/list.c
+        - path: Middlewares/Third_Party/FreeRTOS/Source/queue.c
+        - path: Middlewares/Third_Party/FreeRTOS/Source/stream_buffer.c
+        - path: Middlewares/Third_Party/FreeRTOS/Source/tasks.c
+        - path: Middlewares/Third_Party/FreeRTOS/Source/timers.c
+        - path: Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2/cmsis_os2.c
+        - path: Middlewares/Third_Party/FreeRTOS/Source/portable/MemMang/heap_4.c
+        - path: Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM3/port.c
+      folders: []
+    - name: Hardware
+      files:
+        - path: Hardware/bsp_encoder.c
+        - path: Hardware/bsp_motor.c
+        - path: Hardware/bsp_uart.c
+        - path: Hardware/bsp_bluetooth.c
+        - path: Hardware/bsp_oled.c
+      folders: []
+    - name: User
+      files:
+        - path: User/init.c
+        - path: User/pid.c
+        - path: User/chassis.c
+        - path: User/cmd.c
+        - path: User/display.c
+      folders: []
+    - name: task2
+      files:
+        - path: task2/task2.c
+      folders: []
+dependenceList: []
+outDir: build
+miscInfo:
+  uid: 5f2a9c4e7b1d480aa3e6d1c8b904f221
+targets:
+  Debug:
+    cppPreprocessAttrs:
+      defineList:
+        - USE_HAL_DRIVER
+        - STM32F103xE
+      incList:
+        - Core/Inc
+        - Hardware
+        - Drivers/STM32F1xx_HAL_Driver/Inc
+        - Drivers/STM32F1xx_HAL_Driver/Inc/Legacy
+        - Middlewares/Third_Party/FreeRTOS/Source/include
+        - Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2
+        - Middlewares/Third_Party/FreeRTOS/Source/portable/GCC/ARM_CM3
+        - Drivers/CMSIS/Device/ST/STM32F1xx/Include
+        - Drivers/CMSIS/Include
+        - User
+        - task2
+      libList: []
+    excludeList: []
+    settings:
+      debugger: cortex-debug
+    toolchain: GCC
+    toolchainConfigMap:
+      GCC:
+        archExtensions: ""
+        cpuType: Cortex-M3
+        floatingPointHardware: none
+        options:
+          version: 5
+          afterBuildTasks: []
+          asm-compiler:
+            defines: []
+          beforeBuildTasks: []
+          c/cpp-compiler:
+            language-c: gnu99
+            one-elf-section-per-data: true
+            one-elf-section-per-function: true
+            optimization: level-2
+            warnings: all-warnings
+          global:
+            arm-thumb-mode: thumb
+            not-use-syscalls: true
+            output-debug-info: enable
+            use-newlib-nano: true
+          linker:
+            LD_FLAGS: -Wl,--no-warn-rwx-segments
+            LIB_FLAGS: -lm
+            output-format: elf
+            remove-unused-input-sections: true
+            use-float-printf: true
+        scatterFilePath: eide_gcc/STM32F103RCTx_FLASH.ld
+        storageLayout:
+          RAM:
+            - id: 1
+              isChecked: true
+              mem:
+                size: "0xc000"
+                startAddr: "0x20000000"
+              noInit: false
+              tag: IRAM
+          ROM:
+            - id: 1
+              isChecked: true
+              isStartup: true
+              mem:
+                size: "0x40000"
+                startAddr: "0x08000000"
+              tag: IROM
+        useCustomScatterFile: true
+    uploadConfigMap:
+      OpenOCD:
+        baseAddr: "0x08000000"
+        bin: ""
+        interface: stlink
+        target: stm32f1x
+    uploader: OpenOCD

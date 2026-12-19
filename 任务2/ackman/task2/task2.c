@@ -24,13 +24,23 @@ float position_pid(float error, float last_error, /* 输入本次和上次速度
     float output; /* 存放本周期计算的占空比指令。 */
 
     /* 核心计算区 */
-    *p_out = kp * error; /* 计算比例项。 */
-    *i_out = *i_out + ki * error; /* 更新累计积分。 */
-    *i_out = integral_limit(*i_out, i_limit); /* 调用积分限幅接口，将返回值写回累计积分。 */
-    *d_out = kd * (error - last_error); /* 计算微分项。 */
-    output = *p_out + *i_out + *d_out; /* 合成比例项、累计积分项和微分项。 */
-    output = output_limit(output, out_limit); /* 调用输出限幅接口，得到本周期占空比指令。 */
-    return output; /* 返回当前占空比指令。 */
+    /* 比例项 P：与当前速度误差成正比，误差越大，即时响应占空比越大（单位：占空比百分点）。 */
+    *p_out = kp * error;
+    /* 累计积分项 I：将本周期离散积分增量 ki * error 累加到跨周期保留的 *i_out 中，用于消除稳态误差。
+     * 注：ki 已包含 10 ms 采样周期系数，公式中无需额外乘以 dt。 */
+    *i_out = *i_out + ki * error;
+    /* 调用积分限幅接口（活动二实现）：限制累计积分项在 [-i_limit, +i_limit] 内，防止积分饱和；
+     * 活动一阶段 integral_limit 保持直通返回原值，便于测试未触限纯 PID 响应。 */
+    *i_out = integral_limit(*i_out, i_limit);
+    /* 微分项 D（实车速度环只用 PI 时保持 kd=0，本项自动为 0，退化为纯 PI；保留公式以兼容验收测试）。
+     * 注：kd 已包含 10 ms 采样周期系数，公式中无需额外除以 dt。 */
+    *d_out = kd * (error - last_error);
+    /* 位置式直接由 P + I + D 三项求和得到本周期总占空比指令（正为正向驱动，负为反向驱动）。 */
+    output = *p_out + *i_out + *d_out;
+    /* 调用输出限幅接口（活动二实现）：限制总占空比在 [-out_limit, +out_limit] 内，保护电机驱动；
+     * 活动一阶段 output_limit 保持直通返回原值，便于验证未触限工况下的精确计算值。 */
+    output = output_limit(output, out_limit);
+    return output; /* 返回本周期最终下发的带方向占空比指令（%）。 */
 }
 
 /**
@@ -63,15 +73,27 @@ float incremental_pid(float error, float last_error, float prev_error, /* 输入
     float output; /* 存放本周期计算的占空比指令。 */
 
     /* 核心计算区 */
-    *p_out = kp * (error - last_error); /* 计算比例增量。 */
-    *i_out = *i_out + ki * error; /* 更新累计积分。 */
-    *i_out = integral_limit(*i_out, i_limit); /* 调用积分限幅接口，将返回值写回累计积分。 */
-    delta_i = *i_out - last_integral; /* 计算限幅后实际加入输出的积分增量。 */
-    *d_out = kd * (error - 2.0f * last_error + prev_error); /* 计算微分增量。 */
-    output = *output_state + *p_out + delta_i + *d_out; /* 将本周期三项增量加到上周期的内部输出。 */
-    *output_state = output; /* 保存未限幅状态，增量式 PID 每次只加上相对于上一周期的变化量。如果把限幅后的输出当成下次计算的起点，被截掉的那部分就丢了，下一周期的增量仍会照常扣除，可能让输出过早退出饱和。 */
-    output = output_limit(output, out_limit); /* 调用输出限幅接口，得到本周期占空比指令。 */
-    return output; /* 返回当前占空比指令。 */
+    /* 比例增量 ΔP：与误差的一阶差分 (e[k] - e[k-1]) 成正比；可正可负，负值表示减小原有输出。 */
+    *p_out = kp * (error - last_error);
+    /* 更新累计积分项 I：与位置式一致，跨周期保留并累加本次离散积分 ki * error。 */
+    *i_out = *i_out + ki * error;
+    /* 调用积分限幅接口（活动二实现）：先对累计积分项限幅，再求前后周期之差得到实际积分增量；
+     * 活动一阶段 integral_limit 保持直通返回原值。 */
+    *i_out = integral_limit(*i_out, i_limit);
+    /* 实际积分增量 ΔI = 本次限幅后累计积分 - 上周期累计积分（未触限时等价于 ki * error；触限时自动归零）。 */
+    delta_i = *i_out - last_integral;
+    /* 微分增量 ΔD（实车速度环只用 PI 时保持 kd=0，本项自动为 0，公式退化为 Pwm += Kp*(e[k]-e[k-1]) + Ki*e[k]；保留公式以兼容验收测试）。 */
+    *d_out = kd * (error - 2.0f * last_error + prev_error);
+    /* 增量式总输出 = 上周期未限幅内部累计控制量 + (ΔP + ΔI + ΔD)。
+     * 注意：输出增量 Δu 为负仅表示“减小原占空比”（如 30% + (-5%) = +25% 仍正向驱动）；
+     * 只有累加后的最终总占空比 output 为负时，才表示反向驱动/制动指令。 */
+    output = *output_state + *p_out + delta_i + *d_out;
+    /* 必须保存“未限幅”的内部累计状态 *output_state，避免饱和截断破坏后续增量基准。 */
+    *output_state = output;
+    /* 调用输出限幅接口（活动二实现）：仅对本周期返回下发的占空比执行限幅，不覆盖内部累计状态；
+     * 活动一阶段 output_limit 保持直通返回原值。 */
+    output = output_limit(output, out_limit);
+    return output; /* 返回本周期限幅后的带方向总占空比指令（%），注意不是输出增量。 */
 }
 
 /**
@@ -83,19 +105,9 @@ float incremental_pid(float error, float last_error, float prev_error, /* 输入
  */
 float integral_limit(float integral, float limit) /* 接收累计积分及其绝对值上限。 */
 {
-    if (limit < 0.0f)
-    {
-        limit = -limit;
-    }
-    if (integral > limit)
-    {
-        return limit;
-    }
-    if (integral < -limit)
-    {
-        return -limit;
-    }
-    return integral;
+    (void)limit; /* 限幅逻辑待填写，暂时忽略上限参数。 */
+    /* 删掉(void)limit;后填写：对累计积分执行对称限幅。 */
+    return integral; /* 填空完成前直接返回原累计积分。 */
 }
 
 /**
@@ -108,19 +120,9 @@ float integral_limit(float integral, float limit) /* 接收累计积分及其绝
  */
 float output_limit(float output, float limit) /* 接收带方向的占空比及其绝对值上限。 */
 {
-    if (limit < 0.0f)
-    {
-        limit = -limit;
-    }
-    if (output > limit)
-    {
-        return limit;
-    }
-    if (output < -limit)
-    {
-        return -limit;
-    }
-    return output;
+    (void)limit; /* 限幅逻辑待填写，暂时忽略上限参数。 */
+    /* 删掉(void)limit;后填写：对带方向的占空比指令执行对称限幅。 */
+    return output; /* 填空完成前直接返回原占空比指令。 */
 }
 
 /**
@@ -134,22 +136,11 @@ float output_limit(float output, float limit) /* 接收带方向的占空比及�
  */
 float rampFilter(float target, float last_output, float rate, float dt) /* 接收目标转速、上次输出、变化率及采样周期。 */
 {
-    float max_step = rate * dt;
-    float diff = target - last_output;
-
-    if (max_step < 0.0f)
-    {
-        max_step = 0.0f;
-    }
-    if (diff > max_step)
-    {
-        return last_output + max_step;
-    }
-    if (diff < -max_step)
-    {
-        return last_output - max_step;
-    }
-    return target;
+    (void)last_output; /* 斜坡逻辑待填写，暂时忽略上次输出。 */
+    (void)rate; /* 斜坡逻辑待填写，暂时忽略变化率。 */
+    (void)dt; /* 斜坡逻辑待填写，暂时忽略采样周期。 */
+    /* 删掉(void)last_output; (void)rate;(void)dt;后填写：按变化率和采样周期限制目标转速的变化量。 */
+    return target; /* 填空完成前直接返回目标转速。 */
 }
 
 /**
@@ -163,21 +154,8 @@ float rampFilter(float target, float last_output, float rate, float dt) /* 接�
  */
 float averageFilter(float input, float history[], int size) /* 接收本次输入、历史数组和窗口长度。 */
 {
-    int i;
-    float sum = 0.0f;
-
-    if (size <= 0)
-    {
-        return input;
-    }
-    for (i = 0; i < size - 1; i++)
-    {
-        history[i] = history[i + 1];
-    }
-    history[size - 1] = input;
-    for (i = 0; i < size; i++)
-    {
-        sum += history[i];
-    }
-    return sum / (float)size;
+    (void)history; /* 滤波逻辑待填写，暂时不读取或更新历史数组。 */
+    (void)size; /* 滤波逻辑待填写，暂时忽略窗口长度。 */
+    /* 删掉(void)history;(void)size; 后填写：更新历史数组并计算窗口内的平均值。 */
+    return input; /* 填空完成前直接返回当前输入。 */
 }
