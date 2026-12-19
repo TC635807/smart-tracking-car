@@ -4,13 +4,18 @@
 
 # Python 虚拟环境与缓存
 .venv/
+.venv-package/
 __pycache__/
 *.py[cod]
 *$py.class
+dist/
+releases/
 
-# STM32 / CMake 构建产物
+# STM32 / CMake / Keil 构建产物
 电控/build/
 build/
+**/MDK-ARM/ackman/
+*.uvguix.*
 
 # 系统与编辑器临时文件
 .DS_Store

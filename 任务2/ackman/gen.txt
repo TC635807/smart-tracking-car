@@ -1,0 +1,3 @@
+config load C:\Users\86181\Desktop\ackman\ackman\ackman.ioc
+project generate
+exit
