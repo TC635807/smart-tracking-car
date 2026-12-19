@@ -161,9 +161,18 @@ void Debug_Uart_Process(void)
     {
       if (s_cmd_len > 0u)
       {
+        char *line = s_cmd;
         s_cmd[s_cmd_len] = '\0';
         s_cmd_len = 0u;
-        Cmd_ExecLine(CMD_SRC_UART1, s_cmd);
+        /* 兼容与蓝牙口一致的 '!' 前缀，使 USB 和蓝牙文本指令完全通用 */
+        if (line[0] == '!')
+        {
+          line++;
+        }
+        if (line[0] != '\0')
+        {
+          Cmd_ExecLine(CMD_SRC_UART1, line);
+        }
       }
     }
     else if (s_cmd_len < (UART_CMD_MAX_LEN - 1u))

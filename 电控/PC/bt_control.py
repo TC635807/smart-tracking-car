@@ -27,7 +27,16 @@ Ackermann 小车 蓝牙上位机（Tkinter）
 """
 
 import math
+import os
 import queue
+import sys
+
+_tcl_dir = os.path.join(sys.base_prefix, "tcl", "tcl8.6")
+_tk_dir = os.path.join(sys.base_prefix, "tcl", "tk8.6")
+if os.path.isfile(os.path.join(_tcl_dir, "init.tcl")):
+    os.environ.setdefault("TCL_LIBRARY", _tcl_dir)
+if os.path.isfile(os.path.join(_tk_dir, "tk.tcl")):
+    os.environ.setdefault("TK_LIBRARY", _tk_dir)
 import re
 import threading
 import tkinter as tk
@@ -312,6 +321,19 @@ class App:
         self.pid_status.configure(text="已发送，等待固件读回确认。")
 
     def _handle_text_line(self, line):
+        if line.startswith("PID:"):
+            parts = line[4:].split(",")
+            if len(parts) == 14:
+                try:
+                    v = [float(x) for x in parts]
+                    # 复用蓝牙遥测绘图格式：[tgt_l, real_l, out_l*100, ..., tgt_r, real_r, out_r*100, ...]
+                    self._on_pid_frame([
+                        v[0], v[1], v[6] * 100.0, v[3] * 100.0, v[4] * 100.0, v[5] * 100.0,
+                        v[7], v[8], v[13] * 100.0, v[10] * 100.0, v[11] * 100.0, v[12] * 100.0,
+                    ])
+                    return
+                except ValueError:
+                    pass
         self._append_log(line)
         mode_match = re.fullmatch(r"\[PIDMODE\] (position|incremental)", line)
         if mode_match:
@@ -478,11 +500,23 @@ class App:
     # -------------------------------------------------------------- 串口
     def refresh_ports(self):
         ports = []
+        port_objs = []
         if list_ports is not None:
-            ports = [p.device for p in list_ports.comports()]
+            port_objs = list(list_ports.comports())
+            ports = [p.device for p in port_objs]
         self.port_combo["values"] = ports
-        if ports and not self.port_var.get():
+        if ports and self.port_var.get() not in ports:
             self.port_var.set(ports[0])
+        # 根据端口描述自动匹配 USB (115200) 或 Bluetooth (9600)，防止波特率选错导致指令无响应
+        sel = self.port_var.get()
+        for p in port_objs:
+            if p.device == sel:
+                desc = ((p.description or "") + " " + (p.hwid or "")).upper()
+                if any(k in desc for k in ("USB", "CH9102", "CH340", "CP210", "FTDI")):
+                    self.mode_var.set("USB")
+                elif "BTHENUM" in desc or "BLUETOOTH" in desc:
+                    self.mode_var.set("Bluetooth")
+                break
 
     def toggle_connect(self):
         if self.ser is not None:
@@ -733,7 +767,7 @@ class App:
 
     def toggle_telemetry(self):
         if self.connection_mode != "Bluetooth":
-            self._append_log("USART1 不支持二进制遥测，请用 Q / D 查询；曲线遥测需 Bluetooth。")
+            self._append_log("USART1 已默认实时接收 PID 波形；蓝牙二进制遥测需切换 Bluetooth。")
             return
         self.telemetry_on = not self.telemetry_on
         self.send("T %d" % (1 if self.telemetry_on else 0))

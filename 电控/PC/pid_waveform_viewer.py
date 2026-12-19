@@ -6,8 +6,18 @@ Displays Left Wheel and Right Wheel side-by-side with Chinese labels, live reado
 limit reference lines (+-30 integral limit, +-80 output limit), and quick test buttons.
 """
 from collections import deque
+import os
 import queue
+import sys
 import threading
+
+_tcl_dir = os.path.join(sys.base_prefix, "tcl", "tcl8.6")
+_tk_dir = os.path.join(sys.base_prefix, "tcl", "tk8.6")
+if os.path.isfile(os.path.join(_tcl_dir, "init.tcl")):
+    os.environ.setdefault("TCL_LIBRARY", _tcl_dir)
+if os.path.isfile(os.path.join(_tk_dir, "tk.tcl")):
+    os.environ.setdefault("TK_LIBRARY", _tk_dir)
+
 import tkinter as tk
 from tkinter import ttk
 import serial
