@@ -1,0 +1,14 @@
+{
+  "cmake.cmakePath": "C:/Danpianji/STM32CubeCLT_1.19.0/CMake/bin/cmake.exe",
+  "cmake.useCMakePresets": "always",
+  "cmake.environment": {
+    "Path": "C:/Danpianji/STM32CubeCLT_1.19.0/st-arm-clang/bin;C:/Danpianji/STM32CubeCLT_1.19.0/Ninja/bin;C:/Danpianji/STM32CubeCLT_1.19.0/CMake/bin;C:/Danpianji/openocd/xpack-openocd-0.12.0-7/bin;C:/Windows/System32;C:/Windows"
+  },
+  "clangd.path": "C:/Danpianji/STM32CubeCLT_1.19.0/st-arm-clang/bin/starm-clangd.exe",
+  "clangd.arguments": [
+    "--compile-commands-dir=${workspaceFolder}/build/release",
+    "--query-driver=C:/Danpianji/STM32CubeCLT_1.19.0/st-arm-clang/bin/starm-clang*.exe"
+  ],
+  "cortex-debug.openocdPath": "C:/Danpianji/openocd/xpack-openocd-0.12.0-7/bin/openocd.exe",
+  "cortex-debug.gdbPath": "C:/Danpianji/STM32CubeCLT_1.19.0/GNU-tools-for-STM32/bin/arm-none-eabi-gdb.exe"
+}

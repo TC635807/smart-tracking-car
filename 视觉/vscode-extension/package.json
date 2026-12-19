@@ -1,0 +1,132 @@
+{
+  "name": "k210-canmv-studio",
+  "displayName": "K210 CanMV Studio",
+  "description": "K210 (CanMV / MaixPy) 视觉开发插件：侧边栏一键运行与烧录、板载文件浏览、VS Code 内置实时画面预览与 LAB 阈值编辑器。",
+  "version": "1.0.0",
+  "publisher": "local",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Other",
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "k210-studio",
+          "title": "K210 Studio",
+          "icon": "media/k210.svg"
+        }
+      ]
+    },
+    "views": {
+      "k210-studio": [
+        {
+          "type": "webview",
+          "id": "k210Studio.controlView",
+          "name": "控制面板"
+        },
+        {
+          "id": "k210Studio.filesView",
+          "name": "板载文件 (/flash)"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "k210Studio.runCurrent",
+        "title": "K210: 运行当前脚本 (内存调试)",
+        "icon": "$(play)"
+      },
+      {
+        "command": "k210Studio.uploadMain",
+        "title": "K210: 烧录当前脚本为开机自启 (/flash/main.py)",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "k210Studio.openViewer",
+        "title": "K210: 打开实时画面预览 & LAB 阈值编辑器",
+        "icon": "$(device-camera)"
+      },
+      {
+        "command": "k210Studio.openRepl",
+        "title": "K210: 打开串口交互终端 (REPL)",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "k210Studio.reset",
+        "title": "K210: 硬件复位重启",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "k210Studio.flashFirmware",
+        "title": "K210: 选择并烧录固件 / 模型 (.bin/.kfpkg/.kmodel)",
+        "icon": "$(flame)"
+      },
+      {
+        "command": "k210Studio.refreshFiles",
+        "title": "刷新板载文件",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "k210Studio.deleteFile",
+        "title": "删除此文件",
+        "icon": "$(trash)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "k210Studio.runCurrent",
+          "when": "editorLangId == python",
+          "group": "navigation@1"
+        },
+        {
+          "command": "k210Studio.uploadMain",
+          "when": "editorLangId == python",
+          "group": "navigation@2"
+        },
+        {
+          "command": "k210Studio.openViewer",
+          "when": "editorLangId == python",
+          "group": "navigation@3"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "k210Studio.refreshFiles",
+          "when": "view == k210Studio.filesView",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "k210Studio.deleteFile",
+          "when": "view == k210Studio.filesView && viewItem == k210File",
+          "group": "inline"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "K210 CanMV Studio",
+      "properties": {
+        "k210Studio.projectDir": {
+          "type": "string",
+          "default": "D:\\智能循迹小车\\视觉",
+          "description": "K210 工具环境根目录（包含 .venv 与 tools/k210_tool.py）"
+        },
+        "k210Studio.port": {
+          "type": "string",
+          "default": "auto",
+          "description": "K210 串口号（例如 COM7；auto 为自动识别 CH340）"
+        }
+      }
+    }
+  }
+}

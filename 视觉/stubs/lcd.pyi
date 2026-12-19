@@ -1,0 +1,43 @@
+"""CanMV / MaixPy lcd (显示屏) 模块类型存根。"""
+from typing import Any, Tuple
+import image
+
+BLACK: int
+NAVY: int
+DARKGREEN: int
+DARKCYAN: int
+MAROON: int
+PURPLE: int
+OLIVE: int
+LIGHTGREY: int
+DARKGREY: int
+BLUE: int
+GREEN: int
+CYAN: int
+RED: int
+MAGENTA: int
+YELLOW: int
+WHITE: int
+ORANGE: int
+GREENYELLOW: int
+PINK: int
+
+def init(
+    type: int = ...,
+    freq: int = ...,
+    color: int | Tuple[int, int, int] = ...,
+    invert: int | bool = ...,
+    lcd_type: int = ...,
+) -> None: ...
+def deinit() -> None: ...
+def width() -> int: ...
+def height() -> int: ...
+def type() -> int: ...
+def freq(freq: int = ...) -> int: ...
+def direction(dir: int) -> None: ...
+def rotation(dir: int = ...) -> int: ...
+def mirror(invert: bool) -> None: ...
+def clear(color: int | Tuple[int, int, int] = ...) -> None: ...
+def display(img: image.Image, roi: Tuple[int, int, int, int] = ..., oft: Tuple[int, int] = ...) -> None: ...
+def draw_string(x: int, y: int, text: str, fg_color: int = ..., bg_color: int = ...) -> None: ...
+def __getattr__(name: str) -> Any: ...

@@ -1,0 +1,13 @@
+{
+    "python.defaultInterpreterPath": "${workspaceFolder}/视觉/.venv/Scripts/python.exe",
+    "python.analysis.stubPath": "${workspaceFolder}/视觉/stubs",
+    "python.analysis.extraPaths": [
+        "${workspaceFolder}/视觉/stubs",
+        "${workspaceFolder}/视觉/src"
+    ],
+    "python.analysis.typeCheckingMode": "basic",
+    "python.analysis.diagnosticSeverityOverrides": {
+        "reportMissingModuleSource": "none"
+    },
+    "cmake.sourceDirectory": "D:/智能循迹小车/电控"
+}

@@ -1,0 +1,46 @@
+{
+  "version": 4,
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "toolchainFile": "${sourceDir}/cmake/starm-clang.cmake",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "C:/Danpianji/STM32CubeCLT_1.19.0/st-arm-clang/bin/starm-clang.exe",
+        "CMAKE_ASM_COMPILER": "C:/Danpianji/STM32CubeCLT_1.19.0/st-arm-clang/bin/starm-clang.exe",
+        "CMAKE_MAKE_PROGRAM": "C:/Danpianji/STM32CubeCLT_1.19.0/Ninja/bin/ninja.exe"
+      },
+      "environment": {
+        "Path": "C:/Danpianji/STM32CubeCLT_1.19.0/st-arm-clang/bin;C:/Danpianji/STM32CubeCLT_1.19.0/Ninja/bin;C:/Danpianji/STM32CubeCLT_1.19.0/CMake/bin;C:/Danpianji/openocd/xpack-openocd-0.12.0-7/bin;C:/Windows/System32;C:/Windows"
+      }
+    },
+    {
+      "name": "debug",
+      "displayName": "Debug (starm-clang)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "release",
+      "displayName": "Release (starm-clang -Oz)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "debug",
+      "configurePreset": "debug"
+    },
+    {
+      "name": "release",
+      "configurePreset": "release"
+    }
+  ]
+}

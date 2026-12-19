@@ -1,0 +1,9 @@
+"""CanMV / MaixPy fpioa_manager 模块类型存根。"""
+from typing import Any
+
+class _FM:
+    def register(self, pin: int, function: int, force: bool = ...) -> None: ...
+    def unregister(self, pin: int) -> None: ...
+    def get_gpio_used(self) -> Any: ...
+
+fm: _FM
