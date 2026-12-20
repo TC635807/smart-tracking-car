@@ -26,8 +26,8 @@ extern "C" {
 /* ======================= 可修改的机械参数 ======================= */
 /* 编码器每转（轮子转一圈）的计数值：13线 * 2相 * 4倍频 * 30减速比 */
 #define ENCODER_COUNTS_PER_REV      1560.0f
-/* 轮子直径，单位 m（R1 AKM 为 0.048 m，车轮更换后按实际修改） */
-#define ENCODER_WHEEL_DIAMETER_M    0.0480f
+/* 轮子直径，单位 m（实测 8.35 cm） */
+#define ENCODER_WHEEL_DIAMETER_M    0.0835f
 /* 轮子周长，单位 m */
 #define ENCODER_WHEEL_PERIMETER_M   (3.14159265f * ENCODER_WHEEL_DIAMETER_M)
 

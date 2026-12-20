@@ -51,7 +51,7 @@ except ImportError:  # pragma: no cover
     list_ports = None
 
 PI = 3.14159265
-WHEEL_PERIMETER_M = PI * 0.048      # 轮径 0.048m
+WHEEL_PERIMETER_M = PI * 0.0835     # 轮径 0.0835m（实测 8.35 cm）
 CONNECTION_BAUD = {"USB": 115200, "Bluetooth": 9600}
 MAX_POINTS = 600                    # 10Hz 下约 60 秒
 
