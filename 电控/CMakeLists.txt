@@ -56,6 +56,7 @@ set(APP_SOURCES
     Hardware/bsp_motor.c
     Hardware/bsp_uart.c
     Hardware/bsp_bluetooth.c
+    Hardware/bsp_camera.c
     Hardware/bsp_oled.c
     User/init.c
     User/pid.c

@@ -13,6 +13,11 @@ void Servo_GetParams(Servo_Params_t *p){p->min_us=800;p->max_us=2200;p->max_angl
 void Servo_SetPulseUs(uint16_t p){(void)p;}void Servo_SetAngleDeg(float d){(void)d;}
 uint8_t Bluetooth_AtSetName(const char *n,char *r,uint16_t len){(void)n;(void)r;(void)len;return 0;}
 void Bluetooth_Reset(void){}
+static uint8_t s_cam_en=1;
+void Camera_ReleaseControl(void){}
+void Camera_SetEnabled(uint8_t e){s_cam_en=e?1u:0u;}
+void Camera_GetStatus(Camera_Status_t *o){memset(o,0,sizeof(*o));o->enabled=s_cam_en;}
+const char *Camera_LinkText(void){return "LINKING...";}
 static void command(const char *s){char line[120];strcpy(line,s);reply[0]=0;Cmd_ExecLine(CMD_SRC_BT,line);}
 #define NEAR(a,b) assert(fabsf((a)-(b))<0.00001f)
 int main(void){

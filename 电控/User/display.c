@@ -24,15 +24,25 @@ void Display_Process(void)
  static uint8_t first=1u;
  OLED_Status status;
  Servo_Params_t servo;
+ Camera_Status_t cam;
  uint32_t now=HAL_GetTick();
  unsigned i;
  if(first || (uint32_t)(now-last_refresh)>=100u) {
   first=0u;last_refresh=now;
   memset(&status,0,sizeof(status));
+  Camera_GetStatus(&cam);
   /* 原子采集快照后再做格式化与传输，不在临界区刷新屏幕。 */
   taskENTER_CRITICAL();
   strncpy(status.bluetooth_name,Bluetooth_Name(),sizeof(status.bluetooth_name)-1u);
   status.connected=Bluetooth_Connected();
+  status.cam_active=cam.active;
+  status.cam_emergency=cam.emergency;
+  status.cam_mode=(uint8_t)cam.mode;
+  status.cam_rx_bytes=cam.rx_bytes;
+  status.cam_rx_frames=cam.rx_frames;
+  status.cmd_vx=chassis.target_speed;
+  status.cmd_vz=(chassis.ctrl_mode==(uint8_t)CHASSIS_CTRL_CAMERA)
+               ?chassis.camera_steer_rad:chassis.target_steer_rad;
   status.incremental=(MOTOR_PID_RPM[0].mode==PID_Incremental);
   for(i=0;i<2u;i++) {
    status.duty[i]=(float)Motor_GetPwm((Motor_Id)i)*100.0f/MOTOR_PWM_PERIOD;

@@ -1,13 +1,31 @@
 #include "headfile.h"
 
-MOTOR_REAL_INFO CAR_MOTOR[2]={0};	//µç»úĞÅÏ¢
-PID_T MOTOR_PID_RPM[2] = {0}; 		//ËÙ¶ÈpidĞÅÏ¢
-Chassis_Data_t chassis = {0};    	//µ×ÅÌÊµÊ±Êı¾İ
+MOTOR_REAL_INFO CAR_MOTOR[2]={0};	//ç”µæœºä¿¡æ¯
+PID_T MOTOR_PID_RPM[2] = {0}; 		//é€Ÿåº¦pidä¿¡æ¯
+Chassis_Data_t chassis = {0};    	//åº•ç›˜å®æ—¶æ•°æ®
 /* Instructor ceiling for speed-loop experiments, in duty percent. */
 #define SPEED_TEST_DUTY_CEILING 80.0f
 
 static float s_ramp_output[2];
 static float s_duty_history[2][TASK2_FILTER_SIZE];
+static float s_servo_angle_deg;
+
+/* å¹³æ»‘é™å¹…ä¸‹å‘èˆµæœºè§’åº¦ï¼šä¸¥æ ¼é™åˆ¶åœ¨ Â±CHASSIS_MAX_STEER_DEG (25Â°) å†…å¹¶é™åˆ¶è§’é€Ÿåº¦é˜²æ‰“é½¿ */
+static void chassis_apply_servo_smooth(float steer_rad)
+{
+	float target_deg = steer_rad * (180.0f / CHASSIS_PI) * CHASSIS_STEER_TO_SERVO;
+	if (target_deg > CHASSIS_MAX_STEER_DEG)
+	{
+		target_deg = CHASSIS_MAX_STEER_DEG;
+	}
+	else if (target_deg < -CHASSIS_MAX_STEER_DEG)
+	{
+		target_deg = -CHASSIS_MAX_STEER_DEG;
+	}
+	s_servo_angle_deg = rampFilter(target_deg, s_servo_angle_deg,
+	                               CHASSIS_SERVO_SLEW_DEG_S, TASK2_CONTROL_DT);
+	Servo_SetAngleDeg(s_servo_angle_deg);
+}
 
 void Motor_Control(void)
 {
@@ -21,7 +39,8 @@ void Motor_Control(void)
         switch (CAR_MOTOR[i].Motor_Mode)
         {
             case MOTO_OFF:
-                CAR_MOTOR[i].RPM = 0;
+                s_ramp_output[i] = 0.0f;
+                CAR_MOTOR[i].RPM = 0.0f;
                 break;
             case PWM_MODE:
                 CAR_MOTOR[i].RPM = CAR_MOTOR[i].TARGET_RPM;
@@ -53,14 +72,14 @@ float Chassis_MpsToWheelRpm(float v_mps)
 	return v_mps * 60.0f / ENCODER_WHEEL_PERIMETER_M;
 }
 
-/* ÂÖ×Ó×ªËÙ r/min -> ÂÖËÙ m/s */
+/* è½®å­è½¬é€Ÿ r/min -> è½®é€Ÿ m/s */
 float Chassis_WheelRpmToMps(float rpm)
 {
 	return rpm * ENCODER_WHEEL_PERIMETER_M / 60.0f;
 }
 
 /*
- * Õı½â£º×óÓÒÂÖÊµ²âËÙ¶È -> ³µÌåËÙ¶È / ½ÇËÙ¶È / ×ª½Ç / °ë¾¶£¬½á¹ûÖ±½Ó´æ½ø chassis
+ * æ­£è§£ï¼šå·¦å³è½®å®æµ‹é€Ÿåº¦ -> è½¦ä½“é€Ÿåº¦ / è§’é€Ÿåº¦ / è½¬è§’ / åŠå¾„ï¼Œç»“æœç›´æ¥å­˜è¿› chassis
  *   v     = (vL + vR) / 2
  *   w     = (vR - vL) / B
  *   steer = atan(L * w / v)
@@ -71,11 +90,11 @@ void Chassis_ForwardKinematics(void)
 	float v_sum;
 	float v_diff;
 
-	/* 1. ¶Á±àÂëÆ÷Êµ²âÂÖËÙ */
+	/* 1. è¯»ç¼–ç å™¨å®æµ‹è½®é€Ÿ */
 	chassis.left_wheel_real_speed  = Encoder_GetSpeedMps(ENCODER_LEFT);
 	chassis.right_wheel_real_speed = Encoder_GetSpeedMps(ENCODER_RIGHT);
 
-	/* 2. Õı½â */
+	/* 2. æ­£è§£ */
 	v_sum  = chassis.left_wheel_real_speed + chassis.right_wheel_real_speed;
 	v_diff = chassis.right_wheel_real_speed - chassis.left_wheel_real_speed;
 
@@ -84,7 +103,7 @@ void Chassis_ForwardKinematics(void)
 
 	if (fabsf(chassis.speed) < CHASSIS_EPS)
 	{
-		/* ³µÃ»¶¯Ê±ÎŞ·¨·´ÍÆ×ª½Ç */
+		/* è½¦æ²¡åŠ¨æ—¶æ— æ³•åæ¨è½¬è§’ */
 		chassis.steer_rad = 0.0f;
 		chassis.radius    = 0.0f;
 	}
@@ -97,8 +116,8 @@ void Chassis_ForwardKinematics(void)
 }
 
 /*
- * Äæ½â£º´Ó chassis ¶ÁÈ¡Ä¿±êËÙ¶È / Ä¿±ê½ÇËÙ¶È£¬Ëã³öÇ°ÂÖ×ª½ÇºÍ×óÓÒÂÖÄ¿±êËÙ¶È£¬Ö±½ÓÏÂ·¢
- *   steer = atan(L * w / v)              £¨v Îª 0 Ê±°´Ö±ĞĞ´¦Àí£©
+ * é€†è§£ï¼šä» chassis è¯»å–ç›®æ ‡é€Ÿåº¦ / ç›®æ ‡è§’é€Ÿåº¦ï¼Œç®—å‡ºå‰è½®è½¬è§’å’Œå·¦å³è½®ç›®æ ‡é€Ÿåº¦ï¼Œç›´æ¥ä¸‹å‘
+ *   steer = atan(L * w / v)              ï¼ˆv ä¸º 0 æ—¶æŒ‰ç›´è¡Œå¤„ç†ï¼‰
  *   R     = L / tan(steer)
  *   vL    = v * (R - B/2) / R
  *   vR    = v * (R + B/2) / R
@@ -112,7 +131,68 @@ void Chassis_InverseKinematics(void)
 	float v_left;
 	float v_right;
 
-	/* 1. Ä¿±ê½ÇËÙ¶È -> Ç°ÂÖ×ª½Ç£¨°¢¿ËÂü³µ²»ÄÜÔ­µØ×ªÏò£¬v=0 Ê±×ª½ÇÎŞÒâÒå£© */
+	/* ======================= ä»»åŠ¡ä¸‰ï¼šK210 ç›´æ¥å‰è½®è½¬è§’ + æ€¥è½¬å·®é€Ÿæ¨¡å¼ ======================= */
+	if (chassis.ctrl_mode == (uint8_t)CHASSIS_CTRL_CAMERA)
+	{
+		steer_rad = chassis.camera_steer_rad;
+		if (steer_rad > CHASSIS_MAX_STEER_RAD)
+		{
+			steer_rad = CHASSIS_MAX_STEER_RAD;
+		}
+		else if (steer_rad < -CHASSIS_MAX_STEER_RAD)
+		{
+			steer_rad = -CHASSIS_MAX_STEER_RAD;
+		}
+
+		if (v_mps <= CHASSIS_EPS)
+		{
+			v_left    = 0.0f;
+			v_right   = 0.0f;
+			steer_rad = 0.0f;
+		}
+		else if (chassis.camera_mode == (uint8_t)CAMERA_MODE_RIGHT)
+		{
+			/* å³æ€¥è½¬ï¼šå‰è½®å³è½¬é™å¹…åœ¨ -30Â° å†…ï¼Œå·¦åè½® +vxã€å³åè½® -vx */
+			steer_rad = -CHASSIS_MAX_STEER_RAD;
+			v_left    =  v_mps;
+			v_right   = -v_mps;
+		}
+		else if (chassis.camera_mode == (uint8_t)CAMERA_MODE_LEFT)
+		{
+			/* å·¦æ€¥è½¬ï¼šå‰è½®å·¦è½¬é™å¹…åœ¨ +30Â° å†…ï¼Œå·¦åè½® -vxã€å³åè½® +vx */
+			steer_rad = +CHASSIS_MAX_STEER_RAD;
+			v_left    = -v_mps;
+			v_right   =  v_mps;
+		}
+		else if (fabsf(steer_rad) < CHASSIS_EPS)
+		{
+			v_left  = v_mps;
+			v_right = v_mps;
+		}
+		else
+		{
+			radius  = CHASSIS_WHEELBASE_M / tanf(steer_rad);
+			v_left  = v_mps * (radius - 0.5f * CHASSIS_TRACK_M) / radius;
+			v_right = v_mps * (radius + 0.5f * CHASSIS_TRACK_M) / radius;
+		}
+
+		chassis.target_steer_rad  = steer_rad;
+		chassis.left_wheel_speed  = v_left;
+		chassis.right_wheel_speed = v_right;
+
+		if (!chassis.manual_motor)
+		{
+			CAR_MOTOR[0].TARGET_RPM = Chassis_MpsToWheelRpm(v_left);
+			CAR_MOTOR[1].TARGET_RPM = Chassis_MpsToWheelRpm(v_right);
+		}
+		if (!chassis.manual_servo)
+		{
+			chassis_apply_servo_smooth(steer_rad);
+		}
+		return;
+	}
+
+	/* 1. ç›®æ ‡è§’é€Ÿåº¦ -> å‰è½®è½¬è§’ï¼ˆé˜¿å…‹æ›¼è½¦ä¸èƒ½åŸåœ°è½¬å‘ï¼Œv=0 æ—¶è½¬è§’æ— æ„ä¹‰ï¼‰ */
 	if (fabsf(v_mps) < CHASSIS_EPS)
 	{
 		steer_rad = 0.0f;
@@ -122,7 +202,7 @@ void Chassis_InverseKinematics(void)
 		steer_rad = atanf(CHASSIS_WHEELBASE_M * w_rad_s / v_mps);
 	}
 
-	/* 2. ×ª½ÇÏŞ·ù£¨»úĞµÏŞÎ»£© */
+	/* 2. è½¬è§’é™å¹…ï¼ˆæœºæ¢°é™ä½ï¼‰ */
 	if (steer_rad > CHASSIS_MAX_STEER_RAD)
 	{
 		steer_rad = CHASSIS_MAX_STEER_RAD;
@@ -132,10 +212,10 @@ void Chassis_InverseKinematics(void)
 		steer_rad = -CHASSIS_MAX_STEER_RAD;
 	}
 
-	/* 3. Äæ½â×óÓÒÂÖËÙ¶È */
+	/* 3. é€†è§£å·¦å³è½®é€Ÿåº¦ */
 	if (fabsf(steer_rad) < CHASSIS_EPS)
 	{
-		/* Ö±ĞĞ£º×óÓÒÂÖÍ¬ËÙ */
+		/* ç›´è¡Œï¼šå·¦å³è½®åŒé€Ÿ */
 		v_left  = v_mps;
 		v_right = v_mps;
 	}
@@ -143,7 +223,7 @@ void Chassis_InverseKinematics(void)
 	{
 		radius = CHASSIS_WHEELBASE_M / tanf(steer_rad);
 
-		/* ×îĞ¡×ªÍä°ë¾¶ÏŞÖÆ£º°ë¾¶Ì«Ğ¡Ê±ÄÚÍâÂÖËÙ¶È²î¹ı´ó£¬ÂÖ×Ó»á´ò»¬ */
+		/* æœ€å°è½¬å¼¯åŠå¾„é™åˆ¶ï¼šåŠå¾„å¤ªå°æ—¶å†…å¤–è½®é€Ÿåº¦å·®è¿‡å¤§ï¼Œè½®å­ä¼šæ‰“æ»‘ */
 		if (fabsf(radius) < CHASSIS_MIN_TURN_RADIUS_M)
 		{
 			radius = (radius >= 0.0f) ? CHASSIS_MIN_TURN_RADIUS_M : -CHASSIS_MIN_TURN_RADIUS_M;
@@ -153,12 +233,12 @@ void Chassis_InverseKinematics(void)
 		v_right = v_mps * (radius + 0.5f * CHASSIS_TRACK_M) / radius;
 	}
 
-	/* 4. ½á¹ûĞ´»Ø½á¹¹Ìå */
+	/* 4. ç»“æœå†™å›ç»“æ„ä½“ */
 	chassis.target_steer_rad  = steer_rad;
 	chassis.left_wheel_speed  = v_left;
 	chassis.right_wheel_speed = v_right;
 
-	/* 5. Ö±½ÓÏÂ·¢£ºÂÖËÙ -> µç»úÄ¿±ê£¬×ª½Ç -> ¶æ»ú£¨0=×óÂÖ£¬1=ÓÒÂÖ£© */
+	/* 5. ç›´æ¥ä¸‹å‘ï¼šè½®é€Ÿ -> ç”µæœºç›®æ ‡ï¼Œè½¬è§’ -> èˆµæœºï¼ˆ0=å·¦è½®ï¼Œ1=å³è½®ï¼‰ */
 	if (!chassis.manual_motor)
 	{
 		CAR_MOTOR[0].TARGET_RPM = Chassis_MpsToWheelRpm(v_left);
@@ -167,6 +247,6 @@ void Chassis_InverseKinematics(void)
 
 	if (!chassis.manual_servo)
 	{
-		Servo_SetAngleDeg(steer_rad * (180.0f / CHASSIS_PI) * CHASSIS_STEER_TO_SERVO);
+		chassis_apply_servo_smooth(steer_rad);
 	}
 }

@@ -289,8 +289,8 @@ void StartBluetoothTask(void *argument)
 }
 
 /**
-  * @brief  循迹任务（占位，逻辑暂不实现）
-  * @note   以后在这里读循迹传感器并修正 chassis.target_speed / target_angular_speed。
+  * @brief  循迹任务：接收并解析 UART4(PC11) 上位机 K210 11字节控制帧
+  * @note   每 10ms 从 UART4 环形缓冲读取字节，收到有效帧后直接更新底盘速度/转角/急转模式。
   */
 void StartLineFollowTask(void *argument)
 {
@@ -300,8 +300,7 @@ void StartLineFollowTask(void *argument)
   last_wake = xTaskGetTickCount();
   for (;;)
   {
-
-    /* TODO: 巡线逻辑，暂不实现 */
+    Camera_Process();
 
     vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(LINE_FOLLOW_TASK_PERIOD_MS));
   }

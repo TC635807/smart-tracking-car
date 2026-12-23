@@ -4,7 +4,7 @@
 #include "headfile.h"
 #include "bsp_motor.h"   /* Motor_Id */
 
-//µç»ú¹¤×÷Ä£Ê½
+//ç”µæœºå·¥ä½œæ¨¡å¼
 typedef enum
 {
 	MOTO_OFF,
@@ -12,17 +12,17 @@ typedef enum
     SPEED_CONTROL_MODE
 } Motor_Mode_e;
 
-//µç»úĞÅÏ¢ÉèÖÃ
+//ç”µæœºä¿¡æ¯è®¾ç½®
 typedef struct _MOTOR_REAL_INFO
 {
-    Motor_Id Motor_ID;		//µç»úID
-	Motor_Mode_e Motor_Mode; 	//µç»úÄ£Ê½
+    Motor_Id Motor_ID;		//ç”µæœºID
+	Motor_Mode_e Motor_Mode; 	//ç”µæœºæ¨¡å¼
 	
-    float  RPM;					//ÊäÈëÕ¼¿Õ±È -100.0 ~ +100.0
-	float  REAL_RPM;			//Êµ¼Ê×ªËÙ				
-	float  REAL_POS;         	//ÕæÊµÎ»ÖÃ  
-    float  TARGET_RPM;       	//Ä¿±ê×ªËÙ
-    float  TARGET_POS;       	//Ä¿±êÎ»ÖÃ
+    float  RPM;					//è¾“å…¥å ç©ºæ¯” -100.0 ~ +100.0
+	float  REAL_RPM;			//å®é™…è½¬é€Ÿ				
+	float  REAL_POS;         	//çœŸå®ä½ç½®  
+    float  TARGET_RPM;       	//ç›®æ ‡è½¬é€Ÿ
+    float  TARGET_POS;       	//ç›®æ ‡ä½ç½®
 
 } MOTOR_REAL_INFO;
 
@@ -31,57 +31,68 @@ extern PID_T MOTOR_PID_RPM[2];
 
 void Motor_Control(void);
 
-/* ======================= °¢¿ËÂüµ×ÅÌÔË¶¯Ñ§ ======================= */
-/* ³µÌå¼¸ºÎ²ÎÊı£¨WHEELTEC R1 AKM£©£¬»»³µ»ò¸Ä»úĞµ½á¹¹Ê±Ö»¸ÄÕâÀï */
+/* ======================= é˜¿å…‹æ›¼åº•ç›˜è¿åŠ¨å­¦ ======================= */
+/* è½¦ä½“å‡ ä½•å‚æ•°ï¼ˆWHEELTEC R1 AKMï¼‰ï¼Œæ¢è½¦æˆ–æ”¹æœºæ¢°ç»“æ„æ—¶åªæ”¹è¿™é‡Œ */
 #define CHASSIS_PI                 3.14159265f
-#define CHASSIS_WHEELBASE_M        0.144f    /* Öá¾à L£ºÇ°ÖáÖĞĞÄµ½ºóÖáÖĞĞÄ£¬µ¥Î» m */
-#define CHASSIS_TRACK_M            0.124f    /* ÂÖ¾à B£º×óÓÒºóÂÖÖĞĞÄ¾à£¬µ¥Î» m */
-#define CHASSIS_MAX_STEER_RAD      (25.0f * CHASSIS_PI / 180.0f)  /* Ç°ÂÖ×î´ó×ª½Ç£¬°´»úĞµÏŞÎ»ĞŞ¸Ä */
-#define CHASSIS_MIN_TURN_RADIUS_M  0.35f     /* ×îĞ¡×ªÍä°ë¾¶£¬·ÀÖ¹²îËÙ±È¹ı´óµ¼ÖÂ´ò»¬ */
-#define CHASSIS_EPS                1.0e-4f   /* ÁãËÙ / Áã×ª½ÇÅĞ¶ÏãĞÖµ */
-#define CHASSIS_STEER_TO_SERVO     1.0f      /* Ç°ÂÖ×ª½Ç -> ¶æ»ú½Ç¶ÈµÄ±ÈÀı£¬Êµ²â±ê¶¨ */
+#define CHASSIS_WHEELBASE_M        0.144f    /* è½´è· Lï¼šå‰è½´ä¸­å¿ƒåˆ°åè½´ä¸­å¿ƒï¼Œå•ä½ m */
+#define CHASSIS_TRACK_M            0.124f    /* è½®è· Bï¼šå·¦å³åè½®ä¸­å¿ƒè·ï¼Œå•ä½ m */
+#define CHASSIS_MAX_STEER_DEG      30.0f     /* èˆµæœº/å‰è½®å•è¾¹æœ€å¤§è½¬è§’ï¼ˆåº¦ï¼‰ï¼Œä¸¥æ ¼ä¿æŠ¤é˜²æ‰“é½¿ */
+#define CHASSIS_MAX_STEER_RAD      (CHASSIS_MAX_STEER_DEG * CHASSIS_PI / 180.0f)
+#define CHASSIS_MIN_TURN_RADIUS_M  0.35f     /* æœ€å°è½¬å¼¯åŠå¾„ï¼Œé˜²æ­¢å·®é€Ÿæ¯”è¿‡å¤§å¯¼è‡´æ‰“æ»‘ */
+#define CHASSIS_EPS                1.0e-4f   /* é›¶é€Ÿ / é›¶è½¬è§’åˆ¤æ–­é˜ˆå€¼ */
+#define CHASSIS_STEER_TO_SERVO     1.0f      /* å‰è½®è½¬è§’ -> èˆµæœºè§’åº¦çš„æ¯”ä¾‹ï¼ˆ1:1ï¼Œç¡®ä¿ â‰¤ Â±30Â°ï¼‰ */
+#define CHASSIS_SERVO_SLEW_DEG_S   140.0f    /* èˆµæœºæœ€å¤§è§’é€Ÿåº¦ï¼ˆÂ°/sï¼‰ï¼Œå¹³æ»‘è¿‡æ¸¡é˜²æ‰“é½¿ */
 
-/* ======================= µ×ÅÌÊı¾İ ======================= */
-/* ¿ØÖÆ¡¢µ÷ÊÔ¡¢´®¿ÚÉÏ±¨Í³Ò»´ÓÕâÒ»¸ö½á¹¹ÌåÈ¡Êı¾İ
- * ·ûºÅÔ¼¶¨£ºÇ°½øÎªÕıËÙ¶È£¬×ó×ªÎªÕı×ª½Ç / Õı½ÇËÙ¶È */
+typedef enum
+{
+	CHASSIS_CTRL_YAW_RATE = 0,  /* ä¼ ç»Ÿ (v, w) é€†è§£ï¼šä¸²å£ V/W/J ä¸è“ç‰™é¥æ§ */
+	CHASSIS_CTRL_CAMERA         /* ä»»åŠ¡ä¸‰ K210 ç›´æ¥ (vx, steer_rad, mode) + æ€¥è½¬å·®é€Ÿ */
+} Chassis_CtrlMode_e;
+
+/* ======================= åº•ç›˜æ•°æ® ======================= */
+/* æ§åˆ¶ã€è°ƒè¯•ã€ä¸²å£ä¸ŠæŠ¥ç»Ÿä¸€ä»è¿™ä¸€ä¸ªç»“æ„ä½“å–æ•°æ®
+ * ç¬¦å·çº¦å®šï¼šå‰è¿›ä¸ºæ­£é€Ÿåº¦ï¼Œå·¦è½¬ä¸ºæ­£è½¬è§’ / æ­£è§’é€Ÿåº¦ */
 typedef struct
 {
-	float speed;                  /* µ±Ç°ÏßËÙ¶È£¬m/s£¨Õı½â£¬±àÂëÆ÷Êµ²â£© */
-	float angular_speed;          /* µ±Ç°½ÇËÙ¶È£¬rad/s£¨Õı½â£© */
-	float steer_rad;              /* µ±Ç°µÈĞ§Ç°ÂÖ×ª½Ç£¬rad£¨Õı½â£© */
-	float radius;                 /* µ±Ç°×ªÍä°ë¾¶£¬m£¬0 ±íÊ¾Ö±ĞĞ */
+	float speed;                  /* å½“å‰çº¿é€Ÿåº¦ï¼Œm/sï¼ˆæ­£è§£ï¼Œç¼–ç å™¨å®æµ‹ï¼‰ */
+	float angular_speed;          /* å½“å‰è§’é€Ÿåº¦ï¼Œrad/sï¼ˆæ­£è§£ï¼‰ */
+	float steer_rad;              /* å½“å‰ç­‰æ•ˆå‰è½®è½¬è§’ï¼Œradï¼ˆæ­£è§£ï¼‰ */
+	float radius;                 /* å½“å‰è½¬å¼¯åŠå¾„ï¼Œmï¼Œ0 è¡¨ç¤ºç›´è¡Œ */
 
-	float target_speed;           /* Ä¿±êÏßËÙ¶È£¬m/s */
-	float target_angular_speed;   /* Ä¿±ê½ÇËÙ¶È£¬rad/s */
-	float target_steer_rad;       /* Ä¿±êÇ°ÂÖ×ª½Ç£¬rad */
+	float target_speed;           /* ç›®æ ‡çº¿é€Ÿåº¦ï¼Œm/s */
+	float target_angular_speed;   /* ç›®æ ‡è§’é€Ÿåº¦ï¼Œrad/s */
+	float target_steer_rad;       /* ç›®æ ‡å‰è½®è½¬è§’ï¼Œrad */
 
-	float left_wheel_speed;       /* ×óÂÖµ±Ç°ËÙ¶È£¬m/s£¨Äæ½âÏÂ·¢Öµ£© */
-	float right_wheel_speed;      /* ÓÒÂÖµ±Ç°ËÙ¶È£¬m/s£¨Äæ½âÏÂ·¢Öµ£© */
-	float left_wheel_real_speed;  /* ×óÂÖÊµ²âËÙ¶È£¬m/s£¨±àÂëÆ÷£© */
-	float right_wheel_real_speed; /* ÓÒÂÖÊµ²âËÙ¶È£¬m/s£¨±àÂëÆ÷£© */
-	uint8_t manual_motor;         /* 1 = µç»ú²»ÊÜÄæ½â¿ØÖÆ£¨´®¿Ú¿ª»·Õ¼¿Õ±È£© */
-	uint8_t manual_servo;         /* 1 = ¶æ»ú²»ÊÜÄæ½â¿ØÖÆ£¨´®¿ÚÖ±½Ó¸øÂö¿í/½Ç¶È£© */
+	float left_wheel_speed;       /* å·¦è½®å½“å‰é€Ÿåº¦ï¼Œm/sï¼ˆé€†è§£ä¸‹å‘å€¼ï¼‰ */
+	float right_wheel_speed;      /* å³è½®å½“å‰é€Ÿåº¦ï¼Œm/sï¼ˆé€†è§£ä¸‹å‘å€¼ï¼‰ */
+	float left_wheel_real_speed;  /* å·¦è½®å®æµ‹é€Ÿåº¦ï¼Œm/sï¼ˆç¼–ç å™¨ï¼‰ */
+	float right_wheel_real_speed; /* å³è½®å®æµ‹é€Ÿåº¦ï¼Œm/sï¼ˆç¼–ç å™¨ï¼‰ */
+	uint8_t manual_motor;         /* 1 = ç”µæœºä¸å—é€†è§£æ§åˆ¶ï¼ˆä¸²å£å¼€ç¯å ç©ºæ¯”ï¼‰ */
+	uint8_t manual_servo;         /* 1 = èˆµæœºä¸å—é€†è§£æ§åˆ¶ï¼ˆä¸²å£ç›´æ¥ç»™è„‰å®½/è§’åº¦ï¼‰ */
+	uint8_t ctrl_mode;            /* 0=CHASSIS_CTRL_YAW_RATE, 1=CHASSIS_CTRL_CAMERA */
+	uint8_t camera_mode;          /* 0=æ­£å¸¸å·¡çº¿, 1=å³æ€¥è½¬å·®é€Ÿ, 2=å·¦æ€¥è½¬å·®é€Ÿ */
+	float   camera_steer_rad;     /* K210 ä¸‹å‘çš„å‰è½®ç›®æ ‡è½¬è§’ï¼Œradï¼ˆ+å·¦ -å³ï¼‰ */
 } Chassis_Data_t;
 
 extern Chassis_Data_t chassis;
 
 /**
-  * @brief  Õı½â£º¶Á×óÓÒÂÖ±àÂëÆ÷Êµ²âËÙ¶È£¬½á¹ûÖ±½ÓĞ´½ø chassis
-  * @note   Ã¿ 5ms ÔÚ²âËÙÈÎÎñÀïµ÷ÓÃÒ»´Î
+  * @brief  æ­£è§£ï¼šè¯»å·¦å³è½®ç¼–ç å™¨å®æµ‹é€Ÿåº¦ï¼Œç»“æœç›´æ¥å†™è¿› chassis
+  * @note   æ¯ 5ms åœ¨æµ‹é€Ÿä»»åŠ¡é‡Œè°ƒç”¨ä¸€æ¬¡
   */
 void Chassis_ForwardKinematics(void);
 
 /**
-  * @brief  Äæ½â£ºÖ±½Ó¶Á chassis ÀïµÄÄ¿±êËÙ¶È / Ä¿±ê½ÇËÙ¶È£¬ËãÍêÖ±½ÓÏÂ·¢µç»úÓë¶æ»ú
-  * @note   µ÷ÓÃÇ°ÏÈ¸ø½á¹¹Ìå¸³Ä¿±êÖµ£º
-  *           chassis.target_speed         = 0.3f;   // m/s£¬Ç°½øÎªÕı
-  *           chassis.target_angular_speed = 0.5f;   // rad/s£¬×ó×ªÎªÕı
-  *         ¼ÆËã½á¹ûĞ´Èë chassis.target_steer_rad / left_wheel_speed / right_wheel_speed£¬
-  *         Í¬Ê±Ğ´ CAR_MOTOR[0/1].TARGET_RPM ºÍ¶æ»ú
+  * @brief  é€†è§£ï¼šç›´æ¥è¯» chassis é‡Œçš„ç›®æ ‡é€Ÿåº¦ / ç›®æ ‡è§’é€Ÿåº¦ï¼Œç®—å®Œç›´æ¥ä¸‹å‘ç”µæœºä¸èˆµæœº
+  * @note   è°ƒç”¨å‰å…ˆç»™ç»“æ„ä½“èµ‹ç›®æ ‡å€¼ï¼š
+  *           chassis.target_speed         = 0.3f;   // m/sï¼Œå‰è¿›ä¸ºæ­£
+  *           chassis.target_angular_speed = 0.5f;   // rad/sï¼Œå·¦è½¬ä¸ºæ­£
+  *         è®¡ç®—ç»“æœå†™å…¥ chassis.target_steer_rad / left_wheel_speed / right_wheel_speedï¼Œ
+  *         åŒæ—¶å†™ CAR_MOTOR[0/1].TARGET_RPM å’Œèˆµæœº
   */
 void Chassis_InverseKinematics(void);
 
-/* ÂÖËÙ»»Ëã£ºm/s <-> ÂÖ×Ó×ªËÙ r/min */
+/* è½®é€Ÿæ¢ç®—ï¼šm/s <-> è½®å­è½¬é€Ÿ r/min */
 float Chassis_MpsToWheelRpm(float v_mps);
 float Chassis_WheelRpmToMps(float rpm);
 

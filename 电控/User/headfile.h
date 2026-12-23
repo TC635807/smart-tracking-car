@@ -22,5 +22,6 @@
 #include "bsp_encoder.h"
 #include "bsp_uart.h"
 #include "bsp_bluetooth.h"
+#include "bsp_camera.h"
 
 #endif

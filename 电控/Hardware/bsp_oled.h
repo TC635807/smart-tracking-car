@@ -8,6 +8,13 @@
 typedef struct {
  char bluetooth_name[19];
  uint8_t connected;
+ uint8_t cam_active;            /* 1 = K210 摄像头控制已激活 */
+ uint8_t cam_emergency;         /* 1 = 摄像头当前下发停车帧 (vx<=0) */
+ uint8_t cam_mode;              /* 0=正常(N), 1=右急转(R), 2=左急转(L) */
+ uint32_t cam_rx_bytes;         /* UART4 累计接收字节数 */
+ uint32_t cam_rx_frames;        /* UART4 累计有效帧数 */
+ float cmd_vx;                  /* 当前目标线速度，m/s */
+ float cmd_vz;                  /* 当前目标前轮转角，rad */
  float duty[2];                 /* 实际下发的带方向占空比，% */
  float speed[2];                /* 编码器滤波速度，m/s */
  uint16_t servo_us;

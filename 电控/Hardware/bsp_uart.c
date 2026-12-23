@@ -242,12 +242,16 @@ void Debug_Uart_ReportPeriodic(void)
   Cmd_ReportStatus(CMD_SRC_UART1);
 }
 
-/* ============================ HAL 回调（USART1 + USART3 统一入口） ============================ */
+/* ============================ HAL 回调（USART1 / USART3 / UART4 统一入口） ============================ */
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
   if (huart->Instance == USART1)
   {
     uart_rx_isr();
+  }
+  else if (huart->Instance == UART4)
+  {
+    Camera_RxCallback(huart);
   }
   else
   {
@@ -262,6 +266,10 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
     /* 溢出等错误会终止接收，这里清标志后重新开启 */
     __HAL_UART_CLEAR_OREFLAG(huart);
     (void)HAL_UART_Receive_IT(&huart1, &s_rx_byte, 1u);
+  }
+  else if (huart->Instance == UART4)
+  {
+    Camera_ErrorCallback(huart);
   }
   else
   {

@@ -8,6 +8,7 @@ void init(void)
 	Encoder_Init();    /* TIM4 / TIM8 编码器接口，计数器清零 */
 	Debug_Uart_Init(); /* USART1 调试串口发送互斥量 */
 	Bluetooth_Init();  /* USART3 蓝牙接收中断，协议解析在任务里做 */
+	Camera_Init();     /* UART4(PC11) 任务三 K210 视觉通信接收中断 */
 	/* Keep the saved Bluetooth name at boot; use N <name> to rename manually. */
 
 	/* 绑定电机编号：0=左轮(TIM3_CH1/CH2)，1=右轮(TIM3_CH3/CH4)

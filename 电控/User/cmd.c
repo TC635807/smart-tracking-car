@@ -49,6 +49,8 @@ static float cmd_clampf(float value, float min, float max)
 
 static void cmd_set_closed_loop(void)
 {
+  Camera_ReleaseControl();
+  chassis.ctrl_mode = CHASSIS_CTRL_YAW_RATE;
   chassis.manual_motor = 0u;
   CAR_MOTOR[0].Motor_Mode = SPEED_CONTROL_MODE;
   CAR_MOTOR[1].Motor_Mode = SPEED_CONTROL_MODE;
@@ -58,6 +60,8 @@ static void cmd_set_open_loop(float left, float right)
 {
   uint8_t i;
   taskENTER_CRITICAL();
+  Camera_ReleaseControl();
+  chassis.ctrl_mode = CHASSIS_CTRL_YAW_RATE;
   chassis.manual_motor = 1u;
   for (i = 0u; i < 2u; i++)
   {
@@ -188,7 +192,7 @@ void Cmd_Printf(Cmd_Source src, const char *fmt, ...)
 void Cmd_ReportStatus(Cmd_Source src)
 {
   Cmd_Printf(src, "CHS v=%.3f w=%.3f | tgt v=%.3f w=%.3f | out L=%.1f R=%.1f%% | "
-                  "U=%uus | %s SERVO=%s\r\n",
+                  "U=%uus | %s SERVO=%s CAM=%s\r\n",
              (double)chassis.speed,
              (double)chassis.angular_speed,
              (double)chassis.target_speed,
@@ -197,7 +201,8 @@ void Cmd_ReportStatus(Cmd_Source src)
              (double)CAR_MOTOR[1].RPM,
              (unsigned)Servo_GetPulseUs(),
              (chassis.manual_motor != 0u) ? "OPEN" : "CLOSED",
-             (chassis.manual_servo != 0u) ? "MAN" : "AUTO");
+             (chassis.manual_servo != 0u) ? "MAN" : "AUTO",
+             Camera_LinkText());
 }
 
 uint8_t Cmd_ReportEnabled(void)
@@ -572,12 +577,46 @@ void Cmd_ExecLine(Cmd_Source src, char *line)
     return;
   }
 
+  /* ---------------- CAM：查询或开关任务三 K210 视觉控制 ---------------- */
+  if (strcmp(cmd, "CAM") == 0)
+  {
+    Camera_Status_t cam;
+    if (arg1 != NULL)
+    {
+      uint8_t en = (atoi(arg1) != 0) ? 1u : 0u;
+      Camera_SetEnabled(en);
+      if (en == 0u)
+      {
+        chassis.target_speed = 0.0f;
+        chassis.target_angular_speed = 0.0f;
+        chassis.manual_servo = 0u;
+        cmd_set_open_loop(0.0f, 0.0f);
+      }
+      Cmd_Printf(src, "[OK] CAM %s\r\n", (en != 0u) ? "ENABLED" : "DISABLED (stopped)");
+    }
+    Camera_GetStatus(&cam);
+    Cmd_Printf(src, "[CAM] link=%s en=%u act=%u emg=%u mode=%u vx=%.3f vz=%.3f "
+                    "bytes=%lu frames=%lu bad=%lu err=%lu\r\n",
+               Camera_LinkText(),
+               (unsigned)cam.enabled,
+               (unsigned)cam.active,
+               (unsigned)cam.emergency,
+               (unsigned)cam.mode,
+               (double)cam.vx_mps,
+               (double)cam.vz_rad,
+               (unsigned long)cam.rx_bytes,
+               (unsigned long)cam.rx_frames,
+               (unsigned long)cam.bad_frames,
+               (unsigned long)cam.rx_errors);
+    return;
+  }
+
   /* ---------------- H：帮助 ---------------- */
   if (strcmp(cmd, "H") == 0)
   {
     Cmd_Printf(src, "[HELP] M [position|incremental], K [L|R|B kp ki kd], P <L> [R] duty(%%), U <us>, A <deg>, V <m/s>, "
-                    "W <rad/s>, J <v> <w> combined, C auto, S stop, Q status, D pid, "
-                    "T <0|1> telemetry(BT), N <name> bt-name, R <0|1> report, H help\r\n");
+                    "W <rad/s>, J <v> <w> combined, C auto, S stop, Q status, D pid, CAM [0|1], "
+                    "T <0|1> telemetry(BT), N <name> bt-name, R <0|1|2> report, H help\r\n");
     return;
   }
 

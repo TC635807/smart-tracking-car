@@ -2,12 +2,12 @@
 #define TASK2_H
 
 /* 调参区：增益为 10 ms 控制周期下的离散系数，Ki、Kd 已包含周期影响。 */
-#define TASK2_LEFT_KP              1.0f
-#define TASK2_LEFT_KI              0.0f
-#define TASK2_LEFT_KD              0.0f
-#define TASK2_RIGHT_KP             1.0f
-#define TASK2_RIGHT_KI             0.0f
-#define TASK2_RIGHT_KD             0.0f
+#define TASK2_LEFT_KP              0.45f
+#define TASK2_LEFT_KI              0.06f
+#define TASK2_LEFT_KD              0.03f
+#define TASK2_RIGHT_KP             0.45f
+#define TASK2_RIGHT_KI             0.06f
+#define TASK2_RIGHT_KD             0.03f
 /* 0 = 位置式，1 = 增量式；修改后重新编译下载。 */
 #define TASK2_PID_INCREMENTAL      0   /* 双轮统一模式：0=position，1=incremental。 */
 
