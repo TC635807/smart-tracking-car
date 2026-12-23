@@ -503,13 +503,97 @@ void Cmd_ExecLine(Cmd_Source src, char *line)
     return;
   }
 
-  /* ---------------- R：周期上报开关（0=关，1=文本，2=VOFA+波形） ---------------- */
+  /* ---------------- F：测速毛刺改善模式（0=原始5ms, 1=一阶低通LPF, 2=滑动窗口WIN） ---------------- */
+  if (strcmp(cmd, "F") == 0)
+  {
+    Encoder_SpeedMode_t mode;
+    const char *names[3] = {"raw", "lpf", "win"};
+    if (arg1 == NULL)
+    {
+      mode = Encoder_GetSpeedMode();
+      Cmd_Printf(src, "[FILT] mode=%d(%s) alpha=%.2f win=%u\r\n",
+                 (int)mode, names[(mode <= ENCODER_SPEED_WINDOW) ? mode : 0],
+                 (double)Encoder_GetLpfAlpha(), (unsigned)Encoder_GetWindowSize());
+      return;
+    }
+    for (p = arg1; *p != '\0'; ++p)
+    {
+      if ((*p >= 'a') && (*p <= 'z')) { *p = (char)(*p - 'a' + 'A'); }
+    }
+    if ((strcmp(arg1, "0") == 0) || (strcmp(arg1, "RAW") == 0))
+    {
+      mode = ENCODER_SPEED_RAW;
+    }
+    else if ((strcmp(arg1, "1") == 0) || (strcmp(arg1, "LPF") == 0))
+    {
+      mode = ENCODER_SPEED_LPF;
+    }
+    else if ((strcmp(arg1, "2") == 0) || (strcmp(arg1, "WIN") == 0))
+    {
+      mode = ENCODER_SPEED_WINDOW;
+    }
+    else
+    {
+      Cmd_Printf(src, "[ERR] usage: F [0|1|2|raw|lpf|win]\r\n");
+      return;
+    }
+    Encoder_SetSpeedMode(mode);
+    Cmd_Printf(src, "[OK] FILT mode=%d(%s) alpha=%.2f win=%u\r\n",
+               (int)mode, names[mode],
+               (double)Encoder_GetLpfAlpha(), (unsigned)Encoder_GetWindowSize());
+    return;
+  }
+
+  /* ---------------- FA：设置一阶低通滤波系数 alpha (0.02..1.00) ---------------- */
+  if (strcmp(cmd, "FA") == 0)
+  {
+    float alpha;
+    if (arg1 == NULL)
+    {
+      Cmd_Printf(src, "[ERR] usage: FA <alpha 0.02..1.00>\r\n");
+      return;
+    }
+    alpha = (float)atof(arg1);
+    Encoder_SetLpfAlpha(alpha);
+    Cmd_Printf(src, "[OK] FILT alpha=%.2f\r\n", (double)Encoder_GetLpfAlpha());
+    return;
+  }
+
+  /* ---------------- FW：设置滑动窗口长度 win (1..20 个 5ms 周期) ---------------- */
+  if (strcmp(cmd, "FW") == 0)
+  {
+    int win;
+    if (arg1 == NULL)
+    {
+      Cmd_Printf(src, "[ERR] usage: FW <win 1..20>\r\n");
+      return;
+    }
+    win = atoi(arg1);
+    if (win < 1) { win = 1; }
+    if (win > 20) { win = 20; }
+    Encoder_SetWindowSize((uint8_t)win);
+    Cmd_Printf(src, "[OK] FILT win=%u (%ums)\r\n",
+               (unsigned)Encoder_GetWindowSize(),
+               (unsigned)Encoder_GetWindowSize() * ENCODER_SAMPLE_PERIOD_MS);
+    return;
+  }
+
+  /* ---------------- Z：编码器累计计数清零 ---------------- */
+  if (strcmp(cmd, "Z") == 0)
+  {
+    Encoder_Reset(ENCODER_LEFT);
+    Encoder_Reset(ENCODER_RIGHT);
+    Cmd_Printf(src, "[OK] ENC ZEROED\r\n");
+    return;
+  }
+
+  /* ---------------- R：周期上报开关（0=关，1=文本20Hz，2=VOFA 20Hz，3=SPD 100Hz） ---------------- */
   if (strcmp(cmd, "R") == 0)
   {
     int mode;
     if (arg1 == NULL)
     {
-      Cmd_Printf(src, "[ERR] usage: R <0|1|2> (0=off, 1=text, 2=vofa)\r\n");
+      Cmd_Printf(src, "[ERR] usage: R <0|1|2|3> (0=off, 1=text, 2=vofa, 3=spd100hz)\r\n");
       return;
     }
 
@@ -523,6 +607,11 @@ void Cmd_ExecLine(Cmd_Source src, char *line)
     {
       s_report_enable = 2u;
       Cmd_Printf(src, "[OK] REPORT VOFA (FireWater)\r\n");
+    }
+    else if (mode == 3)
+    {
+      s_report_enable = 3u;
+      Cmd_Printf(src, "[OK] REPORT SPD (100Hz)\r\n");
     }
     else
     {

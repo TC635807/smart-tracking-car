@@ -35,7 +35,14 @@ extern "C" {
 #define ENCODER_SAMPLE_PERIOD_MS    5u
 
 /* 速度一阶低通滤波系数：0~1，越小越平滑但响应越慢；设为 1.0f 关闭滤波 */
-#define ENCODER_SPEED_FILTER_ALPHA  0.35f
+#define ENCODER_SPEED_FILTER_ALPHA  0.25f
+#define ENCODER_LPF_ALPHA_MIN       0.02f
+#define ENCODER_LPF_ALPHA_MAX       1.00f
+
+/* 滑动窗口多周期计数测速参数：窗口长度 W（单位：5ms 采样周期数） */
+#define ENCODER_WIN_SIZE_DEFAULT    4u     /* 默认 4 * 5ms = 20ms 滑动窗口 */
+#define ENCODER_WIN_SIZE_MIN        1u
+#define ENCODER_WIN_SIZE_MAX        20u
 
 /* 编码器方向：若实测前进时速度为负，把对应值改成 -1 即可 */
 #define ENCODER_LEFT_DIR            (+1)
@@ -48,13 +55,23 @@ typedef enum
   ENCODER_RIGHT       /* TIM8 */
 } Encoder_Id;
 
+typedef enum
+{
+  ENCODER_SPEED_RAW = 0,     /* 0: 原始 5ms M法测速（改进前基线，与任务二原工程一致） */
+  ENCODER_SPEED_LPF = 1,     /* 1: 方法一 - 一阶低通滤波 (IIR LPF) */
+  ENCODER_SPEED_WINDOW = 2   /* 2: 方法二 - 多周期滑动窗口计数测速 (Sliding-Window M-Method) */
+} Encoder_SpeedMode_t;
+
 typedef struct
 {
-  float   speed_mps;       /* 滤波后轮速，单位 m/s，前进为正 */
-  float   speed_raw_mps;   /* 未滤波轮速，单位 m/s */
-  float   speed_mmps;      /* 滤波后轮速，单位 mm/s */
-  float   rpm;             /* 轮子转速，单位 r/min */
-  int16_t delta_counts;    /* 本次采样周期内的计数增量（带方向） */
+  float   speed_mps;       /* 当前生效轮速，单位 m/s，前进为正 */
+  float   speed_raw_mps;   /* 原始 5ms M法未滤波轮速，单位 m/s */
+  float   speed_mmps;      /* 当前生效轮速，单位 mm/s */
+  float   rpm;             /* 当前生效轮子转速，单位 r/min（送入 PID 闭环） */
+  float   rpm_raw;         /* 原始 5ms M法转速，单位 r/min */
+  float   rpm_lpf;         /* 方法一：一阶低通滤波转速，单位 r/min */
+  float   rpm_win;         /* 方法二：滑动窗口计数测速转速，单位 r/min */
+  int16_t delta_counts;    /* 本次 5ms 采样周期内的计数增量（带方向） */
   int32_t total_counts;    /* 累计计数（带方向） */
 } Encoder_Data_t;
 
@@ -89,11 +106,20 @@ void Encoder_Reset(Encoder_Id id);
   */
 void Encoder_UpdateSpeed(void);
 
-float Encoder_GetSpeedMps(Encoder_Id id);      /* 滤波后 m/s */
-float Encoder_GetSpeedMmps(Encoder_Id id);     /* 滤波后 mm/s */
-float Encoder_GetSpeedRawMps(Encoder_Id id);   /* 原始 m/s */
-float Encoder_GetRpm(Encoder_Id id);           /* r/min */
-int16_t Encoder_GetDeltaCounts(Encoder_Id id); /* 最近一次采样的计数增量 */
+float Encoder_GetSpeedMps(Encoder_Id id);      /* 当前生效 m/s */
+float Encoder_GetSpeedMmps(Encoder_Id id);     /* 当前生效 mm/s */
+float Encoder_GetSpeedRawMps(Encoder_Id id);   /* 原始 5ms m/s */
+float Encoder_GetRpm(Encoder_Id id);           /* 当前生效 r/min（送入 PID） */
+float Encoder_GetRpmRaw(Encoder_Id id);        /* 原始 5ms r/min */
+int16_t Encoder_GetDeltaCounts(Encoder_Id id); /* 最近一次 5ms 采样的计数增量 */
+
+/* 测速改善方法在线切换（RAM 生效，支持串口 F / FA / FW 指令） */
+void Encoder_SetSpeedMode(Encoder_SpeedMode_t mode);
+Encoder_SpeedMode_t Encoder_GetSpeedMode(void);
+void Encoder_SetLpfAlpha(float alpha);
+float Encoder_GetLpfAlpha(void);
+void Encoder_SetWindowSize(uint8_t win_size);
+uint8_t Encoder_GetWindowSize(void);
 
 /**
   * @brief  一次性获取全部数据（结构体拷贝，避免读取过程中数据被任务更新）

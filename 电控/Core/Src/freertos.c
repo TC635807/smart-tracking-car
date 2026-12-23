@@ -26,6 +26,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "headfile.h"
+#include "cmd.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -217,12 +218,20 @@ void StartEncoderReportTask(void *argument)
     /* 1. 解析串口命令（H/P/U/A/V/W/C/S/Q/R） */
     Debug_Uart_Process();
 
-    /* 2. 每 100ms 上报一次编码器计数、轮速与底盘状态 */
-    report_div++;
-    if (report_div >= (UART_ENCODER_REPORT_PERIOD_MS / UART_CMD_SCAN_PERIOD_MS))
+    /* 2. 周期上报：模式 3（SPD 100Hz）每 10ms 上报一次；模式 1/2 每 50ms 上报一次 */
+    if (Cmd_ReportEnabled() == 3u)
     {
       report_div = 0u;
       Debug_Uart_ReportPeriodic();
+    }
+    else
+    {
+      report_div++;
+      if (report_div >= (UART_ENCODER_REPORT_PERIOD_MS / UART_CMD_SCAN_PERIOD_MS))
+      {
+        report_div = 0u;
+        Debug_Uart_ReportPeriodic();
+      }
     }
 
     vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(UART_CMD_SCAN_PERIOD_MS));

@@ -13,6 +13,16 @@ void Servo_GetParams(Servo_Params_t *p){p->min_us=800;p->max_us=2200;p->max_angl
 void Servo_SetPulseUs(uint16_t p){(void)p;}void Servo_SetAngleDeg(float d){(void)d;}
 uint8_t Bluetooth_AtSetName(const char *n,char *r,uint16_t len){(void)n;(void)r;(void)len;return 0;}
 void Bluetooth_Reset(void){}
+static Encoder_SpeedMode_t test_fmode=ENCODER_SPEED_RAW;
+static float test_alpha=0.20f;
+static uint8_t test_win=6u;
+void Encoder_Reset(Encoder_Id id){(void)id;}
+void Encoder_SetSpeedMode(Encoder_SpeedMode_t mode){test_fmode=mode;}
+Encoder_SpeedMode_t Encoder_GetSpeedMode(void){return test_fmode;}
+void Encoder_SetLpfAlpha(float alpha){test_alpha=alpha;}
+float Encoder_GetLpfAlpha(void){return test_alpha;}
+void Encoder_SetWindowSize(uint8_t win_size){test_win=win_size;}
+uint8_t Encoder_GetWindowSize(void){return test_win;}
 static void command(const char *s){char line[120];strcpy(line,s);reply[0]=0;Cmd_ExecLine(CMD_SRC_BT,line);}
 #define NEAR(a,b) assert(fabsf((a)-(b))<0.00001f)
 int main(void){
@@ -65,5 +75,11 @@ int main(void){
     command("Q");assert(strstr(reply,"CHS "));assert(strlen(reply)>48);assert(reply[strlen(reply)-1]=='\n');
     command("D");assert(strstr(reply,"[PID0]")&&strstr(reply,"[PID1]"));assert(strstr(reply,"out="));assert(reply[strlen(reply)-1]=='\n');
     command("J 0.3 0.5");NEAR(chassis.target_speed,0.3f);NEAR(chassis.target_angular_speed,0.5f);assert(chassis.manual_motor==0);
+    command("F 1");assert(test_fmode==ENCODER_SPEED_LPF);assert(strstr(reply,"[OK] FILT mode=1(lpf)")!=NULL);
+    command("F win");assert(test_fmode==ENCODER_SPEED_WINDOW);assert(strstr(reply,"[OK] FILT mode=2(win)")!=NULL);
+    command("FA 0.25");NEAR(test_alpha,0.25f);
+    command("FW 8");assert(test_win==8u);
+    command("R 3");assert(Cmd_ReportEnabled()==3u);
+    command("Z");assert(strstr(reply,"[OK] ENC ZEROED")!=NULL);
     puts("PASS: actual command parser + PID: live gains, readback, validation, state reset, limits preserved, J control");return 0;
 }

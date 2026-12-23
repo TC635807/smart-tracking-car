@@ -203,6 +203,46 @@ void Debug_Uart_ReportPeriodic(void)
     return;
   }
 
+  /* 模式 3：100Hz 测速毛刺实验高速遥测帧（每 10ms 一帧，与 PID 控制周期同步）
+   * SPD:<t_ms>,<mode>,<L_cnt>,<L_d>,<L_raw>,<L_rpm>,<L_tgt>,<L_out>,<R_cnt>,<R_d>,<R_raw>,<R_rpm>,<R_tgt>,<R_out>
+   */
+  if (mode == 3u)
+  {
+    Encoder_Data_t enc_l, enc_r;
+    uint32_t t_ms;
+    uint8_t fmode;
+    float l_tgt, l_out, r_tgt, r_out;
+
+    taskENTER_CRITICAL();
+    t_ms  = HAL_GetTick();
+    fmode = (uint8_t)Encoder_GetSpeedMode();
+    l_tgt = CAR_MOTOR[0].TARGET_RPM;
+    l_out = MOTOR_PID_RPM[0].output;
+    r_tgt = CAR_MOTOR[1].TARGET_RPM;
+    r_out = MOTOR_PID_RPM[1].output;
+    taskEXIT_CRITICAL();
+
+    Encoder_GetSnapshot(ENCODER_LEFT, &enc_l);
+    Encoder_GetSnapshot(ENCODER_RIGHT, &enc_r);
+
+    Debug_Printf("SPD:%lu,%u,%ld,%d,%.1f,%.1f,%.1f,%.1f,%ld,%d,%.1f,%.1f,%.1f,%.1f\r\n",
+                 (unsigned long)t_ms,
+                 (unsigned)fmode,
+                 (long)enc_l.total_counts,
+                 (int)enc_l.delta_counts,
+                 (double)enc_l.rpm_raw,
+                 (double)enc_l.rpm,
+                 (double)l_tgt,
+                 (double)l_out,
+                 (long)enc_r.total_counts,
+                 (int)enc_r.delta_counts,
+                 (double)enc_r.rpm_raw,
+                 (double)enc_r.rpm,
+                 (double)r_tgt,
+                 (double)r_out);
+    return;
+  }
+
   /* 模式 2（默认）：VOFA+ FireWater 波形格式（14 通道：左轮 7 路 + 右轮 7 路）
    * 通道 0~6  (左轮): tgt_rpm, real_rpm, err, P, I, D, out(%)
    * 通道 7~13 (右轮): tgt_rpm, real_rpm, err, P, I, D, out(%)
