@@ -44,8 +44,9 @@ class TestTurnDirection(unittest.TestCase):
                 cmd = self.step(*[(160 + sign * (u - 160), v) for u, v in points])
                 if i >= 5:
                     self.assertEqual(self.ctrl.vision_exit_dir, sign)
-                    self.assertEqual(cmd.mode, car.MODE_LEFT if sign > 0 else car.MODE_RIGHT)
+                    self.assertEqual(cmd.mode, car.MODE_NORMAL)
                     self.assertGreater(sign * cmd.steer, 0)
+                    self.assertGreater(cmd.speed, 0)
                     self.assertFalse(self.ctrl.slam.map_pts)
             self.assertEqual(self.ctrl.guard, "CORNER")
 
@@ -66,7 +67,10 @@ class TestTurnDirection(unittest.TestCase):
         self.assertEqual(self.ctrl.guard, "RESEED")
         self.assertGreater(self.ctrl.last_query.e_psi, 0)
         self.assertGreater(cmd.steer, 0)
-        self.assertEqual(self.step((305, 180), (298, 70)).mode, car.MODE_LEFT)
+        jump_cmd = self.step((305, 180), (298, 70))
+        self.assertEqual(jump_cmd.mode, car.MODE_NORMAL)
+        self.assertEqual(self.ctrl.status, "KT_FWD_L")
+        self.assertGreater(jump_cmd.steer, 0)
         self.assertEqual(self.ctrl.guard, "JUMP")
 
     def test_relock_requires_two_consecutive_frames(self):
@@ -85,13 +89,13 @@ class TestTurnDirection(unittest.TestCase):
 
     def test_edge_assist_and_exit(self):
         edge = [(55, 228), (13, 157)]
-        for _ in range(5):
+        for _ in range(3):
             cmd = self.step(*edge)
-            if cmd.mode == car.MODE_LEFT:
-                break
-        self.assertEqual(self.ctrl.status, "EDGE_L")
-        self.assertEqual(cmd.speed, car.DIFF_ASSIST_SPEED)
-        self.assertEqual(self.step((145, 228), (190, 46)).mode, car.MODE_NORMAL)
+        # 禁用差速搓地后，出边保持正常阿克曼模式减速大舵拉回
+        self.assertEqual(cmd.mode, car.MODE_NORMAL)
+        self.assertGreater(cmd.steer, 0.40)
+        self.assertLessEqual(cmd.speed, car.EDGE_SPEED)
+        self.assertEqual(self.step((145, 228), (168, 130), (190, 46)).mode, car.MODE_NORMAL)
         self.assertEqual(self.ctrl.edge_dir, 0)
 
     def test_noise_cannot_reset_timeout(self):
@@ -128,14 +132,20 @@ class TestTurnDirection(unittest.TestCase):
         self.step(*line)
         self.step(*line)
         states = []
-        for _ in range(75):
+        cmds = []
+        for _ in range(85):
             cmd = self.step((304, 10))
             states.append(self.ctrl.status)
+            cmds.append((cmd.speed, cmd.steer, cmd.mode))
             if self.ctrl.status == "LOST_STOP":
                 break
-        self.assertIn("REC_L", states)
-        self.assertNotIn("REV_R", states)
-        self.assertNotIn("REV_L", states)
+        self.assertIn("KT_FWD_L", states)
+        self.assertIn("KT_SW_L", states)
+        self.assertIn("KT_REV_L", states)
+        # 验证揉库全程为 MODE_NORMAL，且倒车段为负速度+右满舵（继续向左转车头）
+        self.assertTrue(all(m == car.MODE_NORMAL for _, _, m in cmds))
+        rev_cmds = [c for s, c in zip(states, cmds) if s == "KT_REV_L"]
+        self.assertTrue(all(v < 0 and st < -0.5 for v, st, _ in rev_cmds))
         self.assertEqual(states[-1], "LOST_STOP")
         self.assertEqual(cmd.speed, 0)
         self.assertEqual(self.step(*line).speed, 0)

@@ -39,14 +39,14 @@ MAX_STEER = 0.590
 SERVO_SLEW_RAD_S = 3.1416
 MOTOR_RAMP_MPS2 = 2.62
 
-# P45-R2：45° 俯视标定。正常巡线的速度限制独立于下位机的协议上限。
+# P45-R3：45° 俯视标定 + 提前弯前制动与提前入弯。
 V_STRAIGHT_MAX = 0.36
-V_CORNER_MIN = 0.21
-A_LAT_MAX = 0.55
-A_BRAKE_PLAN = 1.40
+V_CORNER_MIN = 0.17
+A_LAT_MAX = 0.42
+A_BRAKE_PLAN = 0.90
 START_LOCK_FRAMES = 2
 
-# 加强曲率前馈与前视预瞄，提前入弯。
+# 加强曲率前馈与前视预瞄，并在入弯时放松横向拉回，提前入弯。
 FF_LAG_S = 0.24
 K_FF = 0.55
 FF_PREVIEW_D = 0.36          # 地图弧长上的前馈衰减截止距离
@@ -54,7 +54,7 @@ FF_PREVIEW_W = 0.78
 K_PP = 0.50
 K_ST_PSI = 1.08
 K_ST_Y = 6.0
-ST_Y_CURVE_MIN = 0.75
+ST_Y_CURVE_MIN = 0.45
 ST_V_SOFT = 0.18
 K_D_PSI = 0.032
 LD_MIN_M = 0.12
@@ -64,13 +64,17 @@ LD_KV = 0.22
 LD_KK = 0.008
 MAX_STEER_STEP = 0.42
 
-# 保留原有切弯接口，短视距下不主动向弯内偏移。
-APEX_K_DEADBAND = 0.65
-APEX_BIAS_PER_K = 0.0
-APEX_BIAS_MAX_M = 0.015
-APEX_PREVIEW_D = 0.20
+# 远端像素直驱预打舵（绕开 SLAM 滤波滞后）
+FAR_PRETURN_PX = 75.0
+FAR_PRETURN_MAX_RAD = 0.24
 
-# 近端曲率易受侧边点影响，循迹时不主动差速，丢线回旋仍启用。
+# 轻度切弯（Apex Bias）：前方大曲率时向弯内微偏 1~1.5cm，扩大入弯容错
+APEX_K_DEADBAND = 0.80
+APEX_BIAS_PER_K = 0.004
+APEX_BIAS_MAX_M = 0.015
+APEX_PREVIEW_D = 0.28
+
+# 阿克曼底盘差速搓地效率低，正常循迹与丢线寻线均禁用差速模式
 ENABLE_PROACTIVE_DIFF = False
 DIFF_ENTER_KAPPA = 6.80
 DIFF_ENTER_PSI_WITH_K = 0.50
@@ -85,12 +89,18 @@ DIFF_FWD_CREEP = 0.08
 BLIND_MAP_CURVE_MS = 120
 BLIND_MAP_STRAIGHT_MS = 80
 ARC_CONT_SPEED = 0.26        # 兼容 meta.txt 日志字段
-RECOVER_DIFF_SPEED = 0.20
-RECOVER_SWEEP_PRIMARY_DEG = 220.0   # 始终沿黑线消失侧满舵差速搜线，不反向回扫
+RECOVER_DIFF_SPEED = 0.20    # 兼容 meta.txt 日志字段
+RECOVER_SWEEP_PRIMARY_DEG = 220.0
 RECOVER_SWEEP_REVERSE_DEG = 0.0
-RECOVER_TIMEOUT_MS = 5500
+# 丢线阿克曼揉库（K-turn）寻线参数：短前 → 停轮预打舵 → 长退，始终朝消失侧叠加转角
+KTURN_SPEED = 0.22
+KTURN_FIRST_FWD_MS = 480
+KTURN_FWD_MS = 700
+KTURN_REV_MS = 850
+KTURN_PAUSE_MS = 300
+RECOVER_TIMEOUT_MS = 6000
 RECOVER_RELOCK_FRAMES = 2
-EDGE_ASSIST = True
+EDGE_ASSIST = False
 EDGE_COOLDOWN_MS = 240
 EDGE_OFFSET_PX = 52
 EDGE_PULSE_MS = 140
@@ -144,7 +154,7 @@ class MotionCommand:
     __slots__ = ("speed", "steer", "mode")
 
     def __init__(self, speed=0.0, steer=0.0, mode=MODE_NORMAL):
-        self.speed = float(clamp(speed, 0.0, MAX_SPEED))
+        self.speed = float(clamp(speed, -MAX_SPEED, MAX_SPEED))
         self.steer = float(clamp(steer, -MAX_STEER, MAX_STEER))
         self.mode = mode if mode in (0, 1, 2) else 0
 
@@ -556,11 +566,11 @@ class LocalTrackSLAM:
     def predict(self, dt_s, cmd_v, cmd_steer, cmd_mode):
         if dt_s <= 0.0 or dt_s > 0.35:
             return 0.0
-        tgt = 0.0 if cmd_v <= 1e-4 else (-MAX_STEER if cmd_mode == 1 else (MAX_STEER if cmd_mode == 2 else clamp(cmd_steer, -MAX_STEER, MAX_STEER)))
+        tgt = clamp(cmd_steer, -MAX_STEER, MAX_STEER) if cmd_mode == 0 else (-MAX_STEER if cmd_mode == 1 else MAX_STEER)
         self.est_steer += clamp(tgt - self.est_steer, -SERVO_SLEW_RAD_S * dt_s, SERVO_SLEW_RAD_S * dt_s)
         self.est_speed += clamp(cmd_v - self.est_speed, -MOTOR_RAMP_MPS2 * dt_s, MOTOR_RAMP_MPS2 * dt_s)
-        if cmd_mode in (1, 2) and self.est_speed > 0.01:
-            v_diff = min(self.est_speed, cmd_v)
+        if cmd_mode in (1, 2) and abs(self.est_speed) > 0.01:
+            v_diff = min(abs(self.est_speed), abs(cmd_v))
             omega = (1.0 if cmd_mode == 2 else -1.0) * (2.0 * v_diff / TRACK_M) * DIFF_YAW_EFF
             vb = v_diff * DIFF_FWD_CREEP
         else:
@@ -922,6 +932,8 @@ class ApexRaceController:
         self.recover_dir = 0
         self.recover_swept_rad = 0.0
         self.recover_phase = 0
+        self.kturn_step = 0
+        self.kturn_step_ms = None
         self.recover_relock_streak = 0
         self.last_good_dir = 0
         self.vision_exit_dir = 0
@@ -947,7 +959,8 @@ class ApexRaceController:
         return f
 
     def send(self, cmd):
-        if cmd.mode == 0 and self.last_command.mode == 0:
+        # 揉库寻线阶段直接下发满舵目标（下位机自带 180°/s 舵机平滑限速）
+        if cmd.mode == 0 and self.last_command.mode == 0 and self.recover_phase < 2:
             d = cmd.steer - self.last_command.steer
             if d > MAX_STEER_STEP:
                 cmd = MotionCommand(cmd.speed, self.last_command.steer + MAX_STEER_STEP, 0)
@@ -1058,25 +1071,34 @@ class ApexRaceController:
         if APEX_BIAS_PER_K and abs(ke) > APEX_K_DEADBAND:
             fd = clamp(1.0 - max(0.0, abs(q.e_y) - 0.065) / 0.055, 0.0, 1.0)
             ab = (1.0 if ke > 0.0 else -1.0) * clamp((abs(ke) - APEX_K_DEADBAND) * APEX_BIAS_PER_K, 0.0, APEX_BIAS_MAX_M) * fd
-        # 入弯适度减小横向拉回，避免与前馈对抗。
-        k_st_y_eff = K_ST_Y * clamp(1.0 - max(0.0, abs(ke) - 0.80) * 0.16, ST_Y_CURVE_MIN, 1.0)
-        dst = K_ST_PSI * q.e_psi + math.atan((k_st_y_eff * (q.e_y + ab)) / (max(0.10, self.slam.est_speed) + ST_V_SOFT))
+        # 入弯明显放松横向拉回，避免与曲率前馈和切弯对抗。
+        k_st_y_eff = K_ST_Y * clamp(1.0 - max(0.0, abs(ke) - 0.65) * 0.22, ST_Y_CURVE_MIN, 1.0)
+        dst = K_ST_PSI * q.e_psi + math.atan((k_st_y_eff * (q.e_y + ab)) / (max(0.10, abs(self.slam.est_speed)) + ST_V_SOFT))
         if self.prev_e_psi is not None and 0.005 < dt_s < 0.25:
             self.d_psi_filt = 0.55 * self.d_psi_filt + 0.45 * clamp((q.e_psi - self.prev_e_psi) / dt_s, -5.0, 5.0)
         else:
             self.d_psi_filt = 0.0
         self.prev_e_psi = q.e_psi
-        self.last_ff, self.last_pp, self.last_st = 0.50 * dff, K_PP * dpp, (1.0 - K_PP) * dst
+        self.last_ff, self.last_pp, self.last_st = dff, K_PP * dpp, (1.0 - K_PP) * dst
         return clamp(self.last_pp + self.last_st + self.last_ff + K_D_PSI * self.d_psi_filt, -MAX_STEER, MAX_STEER)
 
     def _race_command(self, q, vframe, dt_s, now_ms):
         speed = self._compute_race_speed(q)
         steer = self._compute_lateral_steer(q, dt_s)
+        # 远端像素直驱预打舵：顶行刚看到弯道偏移即提前减速并预打舵，补偿舵机响应滞后
+        if vframe.obs_px:
+            fu = float(vframe.obs_px[-1][0])
+            far_off = (160.0 - fu) if IMAGE_RIGHT_IS_CAR_RIGHT else (fu - 160.0)
+            if abs(far_off) >= FAR_PRETURN_PX:
+                far_dir = 1.0 if far_off > 0.0 else -1.0
+                far_frac = clamp((abs(far_off) - FAR_PRETURN_PX) / 85.0, 0.0, 1.0)
+                speed = min(speed, V_STRAIGHT_MAX - far_frac * (V_STRAIGHT_MAX - V_CORNER_MIN))
+                steer = clamp(steer + far_dir * far_frac * FAR_PRETURN_MAX_RAD, -MAX_STEER, MAX_STEER)
         side = self.edge_dir
         if side:
             # 仅在近端也偏出时加舵；远端单独出边可能是 S 弯的下一段。
             offset = abs(vframe.obs_px[0][0] - 160)
-            speed = EDGE_SPEED
+            speed = min(speed, EDGE_SPEED)
             steer = side * max(side * steer, min(MAX_STEER, EDGE_STEER_MIN + offset * 0.0035))
             elapsed = EDGE_COOLDOWN_MS if self.assist_ms is None else time.ticks_diff(now_ms, self.assist_ms)
             start = elapsed >= EDGE_COOLDOWN_MS and offset >= EDGE_OFFSET_PX
@@ -1177,6 +1199,8 @@ class ApexRaceController:
                 self.relock_u = None
                 self.lost_start_ms = None
                 self.recover_phase = self.recover_relock_streak = 0
+                self.kturn_step = 0
+                self.kturn_step_ms = None
                 self.recover_swept_rad = self.d_psi_filt = 0.0
                 self.prev_e_psi = q.e_psi
             if abs(q.e_psi) > 0.14 or abs(q.kappa_now) > 1.5 or abs(q.kappa_peak_signed) > 2.0:
@@ -1212,23 +1236,43 @@ class ApexRaceController:
                 self.status = "MAP_NAV"
                 return self.send(MotionCommand(clamp(self._compute_race_speed(q) * 0.88, V_CORNER_MIN, 0.34),
                                                self._compute_lateral_steer(q, dt_s), 0))
-            # 超过极短盲推窗口：立即清空漂移 SLAM 地图，锁定黑线消失方向，直接进入持续回旋！
+            # 超过极短盲推窗口：清空漂移 SLAM 地图，进入阿克曼揉库（短前 → 停轮换舵 → 长退）
             self.diff_active = False
             self.prev_e_psi, self.d_psi_filt = None, 0.0
             self.slam.reset()
             self.recover_phase, self.recover_swept_rad = 2, 0.0
+            self.kturn_step = 0
+            self.kturn_step_ms = now_ms
 
         self.diff_active = False
         self.prev_e_psi, self.d_psi_filt = None, 0.0
-        if self.recover_swept_rad >= math.radians(RECOVER_SWEEP_PRIMARY_DEG):
-            return self._stop_tracking("LOST_STOP")
-        self.status = "REC_L" if self.recover_dir > 0 else "REC_R"
-        return self.send(diff_command(self.recover_dir, RECOVER_DIFF_SPEED))
+        if self.kturn_step_ms is None:
+            self.kturn_step_ms = now_ms
+        # 揉库状态机：0=短前 -> 1=停轮打反舵 -> 2=长退 -> 3=停轮打正舵 -> 4=常规前 -> 1...
+        step_durs = (KTURN_FIRST_FWD_MS, KTURN_PAUSE_MS, KTURN_REV_MS, KTURN_PAUSE_MS, KTURN_FWD_MS)
+        if time.ticks_diff(now_ms, self.kturn_step_ms) >= step_durs[self.kturn_step]:
+            self.kturn_step = 1 if self.kturn_step == 4 else (self.kturn_step + 1)
+            self.kturn_step_ms = now_ms
+        d = self.recover_dir
+        tag = "L" if d > 0 else "R"
+        if self.kturn_step in (0, 4):
+            self.status = "KT_FWD_" + tag
+            return self.send(MotionCommand(KTURN_SPEED, d * MAX_STEER, MODE_NORMAL))
+        if self.kturn_step == 1:
+            self.status = "KT_SW_" + tag
+            return self.send(MotionCommand(0.0, -d * MAX_STEER, MODE_NORMAL))
+        if self.kturn_step == 2:
+            self.status = "KT_REV_" + tag
+            return self.send(MotionCommand(-KTURN_SPEED, -d * MAX_STEER, MODE_NORMAL))
+        self.status = "KT_SW_" + tag
+        return self.send(MotionCommand(0.0, d * MAX_STEER, MODE_NORMAL))
 
     def _stop_tracking(self, status):
         self.running = self.diff_active = False
         self.assist_ms = None
         self.valid_streak = self.recover_phase = self.recover_relock_streak = 0
+        self.kturn_step = 0
+        self.kturn_step_ms = None
         self.edge_dir = self.edge_streak = self.last_good_dir = self.vision_exit_dir = 0
         self.vision_exit_score = self.d_psi_filt = 0.0
         self.prev_u_mid = self.prev_e_psi = self.relock_u = self.lost_start_ms = None
@@ -1457,7 +1501,8 @@ class SDCardFlightLogger:
             st_chg = (ctrl.status != self.prev_status)
             is_event = st_chg and (ctrl.status in (
                 "MAP_NAV", "EDGE_L", "EDGE_R", "DIFF_L", "DIFF_R", "MDIFF_L", "MDIFF_R",
-                "REC_L", "REC_R", "REV_L", "REV_R", "LOST_STOP",
+                "REC_L", "REC_R", "REV_L", "REV_R",
+                "KT_FWD_L", "KT_FWD_R", "KT_REV_L", "KT_REV_R", "LOST_STOP",
             ))
             if (not self.saved_start) and (vframe.valid or vframe.frame_id >= 10):
                 should_snap = True

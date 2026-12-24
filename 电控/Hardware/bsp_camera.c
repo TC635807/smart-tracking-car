@@ -53,7 +53,7 @@ static void camera_apply_to_chassis(const Camera_Status_t *st)
   chassis.ctrl_mode        = CHASSIS_CTRL_CAMERA;
   chassis.camera_mode      = (uint8_t)st->mode;
   chassis.target_speed     = st->emergency ? 0.0f : st->vx_mps;
-  chassis.camera_steer_rad = st->emergency ? 0.0f : st->vz_rad;
+  chassis.camera_steer_rad = st->vz_rad;
   chassis.target_angular_speed = 0.0f;
   chassis.manual_motor     = 0u;
   chassis.manual_servo     = 0u;
@@ -145,8 +145,8 @@ uint8_t Camera_FeedByte(uint8_t byte, uint32_t now_ms)
   vx_raw = (int16_t)(((uint16_t)s_frame[3] << 8) | (uint16_t)s_frame[4]);
   vz_raw = (int16_t)(((uint16_t)s_frame[7] << 8) | (uint16_t)s_frame[8]);
 
-  /* 数值合法性检查：拒绝越界命令，保留上次合法值 */
-  if ((vx_raw < 0) || (vx_raw > CAMERA_MAX_SPEED_MMPS) ||
+  /* 数值合法性检查：拒绝越界命令，保留上次合法值（支持负速度倒车揉库） */
+  if ((vx_raw < -CAMERA_MAX_SPEED_MMPS) || (vx_raw > CAMERA_MAX_SPEED_MMPS) ||
       (vz_raw < -CAMERA_MAX_STEER_MRAD) || (vz_raw > CAMERA_MAX_STEER_MRAD))
   {
     s_status.bad_frames++;
@@ -158,7 +158,7 @@ uint8_t Camera_FeedByte(uint8_t byte, uint32_t now_ms)
   s_status.mode      = (Camera_Mode_t)s_frame[2];
   s_status.vx_mps    = (float)vx_raw * 0.001f;
   s_status.vz_rad    = (float)vz_raw * 0.001f;
-  s_status.emergency = (vx_raw <= 0) ? 1u : 0u;
+  s_status.emergency = (vx_raw == 0) ? 1u : 0u;
   if (s_status.enabled != 0u)
   {
     s_status.active = 1u;

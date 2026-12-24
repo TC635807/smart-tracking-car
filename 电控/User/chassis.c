@@ -144,25 +144,27 @@ void Chassis_InverseKinematics(void)
 			steer_rad = -CHASSIS_MAX_STEER_RAD;
 		}
 
-		if (v_mps <= CHASSIS_EPS)
+		if (fabsf(v_mps) <= CHASSIS_EPS)
 		{
-			v_left    = 0.0f;
-			v_right   = 0.0f;
-			steer_rad = 0.0f;
+			/* 停车帧（vx==0）：电机归零；保留 camera_steer_rad 供 K210 换向预打舵，纯停车帧 vz=0 自动回中 */
+			v_left  = 0.0f;
+			v_right = 0.0f;
 		}
 		else if (chassis.camera_mode == (uint8_t)CAMERA_MODE_RIGHT)
 		{
-			/* 右急转：前轮右转限幅在 -34° 内，左后轮 +vx、右后轮 -vx */
+			/* 右急转：前轮右转限幅在 -34° 内，左后轮 +|vx|、右后轮 -|vx| */
+			float v_abs = fabsf(v_mps);
 			steer_rad = -CHASSIS_MAX_STEER_RAD;
-			v_left    =  v_mps;
-			v_right   = -v_mps;
+			v_left    =  v_abs;
+			v_right   = -v_abs;
 		}
 		else if (chassis.camera_mode == (uint8_t)CAMERA_MODE_LEFT)
 		{
-			/* 左急转：前轮左转限幅在 +34° 内，左后轮 -vx、右后轮 +vx */
+			/* 左急转：前轮左转限幅在 +34° 内，左后轮 -|vx|、右后轮 +|vx| */
+			float v_abs = fabsf(v_mps);
 			steer_rad = +CHASSIS_MAX_STEER_RAD;
-			v_left    = -v_mps;
-			v_right   =  v_mps;
+			v_left    = -v_abs;
+			v_right   =  v_abs;
 		}
 		else if (fabsf(steer_rad) < CHASSIS_EPS)
 		{

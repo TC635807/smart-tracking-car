@@ -75,9 +75,9 @@ CUSTOM_ROIS = (
 
 # ==================== 活动 4：丢线回线策略参数 ====================
 RECOVER_HOLD_MS = 80        # 丢线初期短时减速+满舵过渡时长 (ms)，急弯更快切入差速回线
-RECOVER_TURN_MS = 2200      # 沿原方向差速急转寻线截止时间 (ms)
-RECOVER_REVERSE_MS = 4200   # 反向回扫截止时间 (ms)
-RECOVER_TIMEOUT_MS = 4500   # 超时彻底停车保护 (ms)
+RECOVER_TURN_MS = 5200      # 沿原方向差速急转寻线截止时间 (ms)
+RECOVER_REVERSE_MS = 2200   # 反向回扫截止时间 (ms)
+RECOVER_TIMEOUT_MS = 6500   # 超时彻底停车保护 (ms)
 RECOVER_TURN_SPEED = 0.16   # 急转模式两后轮目标速度绝对值 (m/s)
 
 

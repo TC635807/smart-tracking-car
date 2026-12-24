@@ -83,13 +83,29 @@ int main(void)
   assert(st.rx_frames == 3 && st.bad_frames > 0);
   assert(st.mode == CAMERA_MODE_RIGHT);
 
-  /* 5. Out-of-range speed (>700 mm/s) or steer (>600 mrad) rejected */
+  /* 5. Out-of-range speed (>700 or <-700 mm/s) or steer (>600 mrad) rejected */
   build_frame(f, CAMERA_MODE_NORMAL, 800, 0);
+  assert(feed_all(f, 11, &t) == 0);
+  build_frame(f, CAMERA_MODE_NORMAL, -800, 0);
   assert(feed_all(f, 11, &t) == 0);
   build_frame(f, CAMERA_MODE_NORMAL, 100, 650);
   assert(feed_all(f, 11, &t) == 0);
   Camera_GetStatus(&st);
   assert(st.rx_frames == 3);
+
+  /* 5b. Reverse K-turn speed (-220 mm/s) and zero-speed pre-steer (0, -590 mrad) accepted */
+  build_frame(f, CAMERA_MODE_NORMAL, -220, -590);
+  assert(feed_all(f, 11, &t) == 1);
+  Camera_GetStatus(&st);
+  assert(st.rx_frames == 4 && st.emergency == 0 && st.mode == CAMERA_MODE_NORMAL);
+  NEAR(st.vx_mps, -0.22f);
+  NEAR(st.vz_rad, -0.59f);
+  build_frame(f, CAMERA_MODE_NORMAL, 0, 590);
+  assert(feed_all(f, 11, &t) == 1);
+  Camera_GetStatus(&st);
+  assert(st.rx_frames == 5 && st.emergency == 1);
+  NEAR(st.vx_mps, 0.0f);
+  NEAR(st.vz_rad, 0.59f);
 
   /* 6. Inter-byte timeout (>50ms) resets partial frame and accepts next clean frame */
   build_frame(f, CAMERA_MODE_NORMAL, 100, 0);
@@ -98,8 +114,9 @@ int main(void)
   build_frame(f, CAMERA_MODE_NORMAL, 0, 0); /* STOP frame */
   assert(feed_all(f, 11, &t) == 1);
   Camera_GetStatus(&st);
-  assert(st.rx_frames == 4 && st.emergency == 1);
+  assert(st.rx_frames == 6 && st.emergency == 1);
   NEAR(st.vx_mps, 0.0f);
+  NEAR(st.vz_rad, 0.0f);
   assert(strcmp(Camera_LinkText(), "C4:STOP") == 0);
 
   /* 7. Release control / disable */
@@ -110,7 +127,7 @@ int main(void)
   build_frame(f, CAMERA_MODE_NORMAL, 200, 0);
   assert(feed_all(f, 11, &t) == 1);
   Camera_GetStatus(&st);
-  assert(st.active == 0 && st.rx_frames == 5);
+  assert(st.active == 0 && st.rx_frames == 7);
 
   puts("PASS: bsp_camera 11-byte protocol parser, resync, range/checksum checks, modes and stop");
   return 0;
