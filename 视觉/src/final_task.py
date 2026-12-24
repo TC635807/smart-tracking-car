@@ -49,43 +49,53 @@ MAX_STEER = 0.590        # 前轮限幅 (rad，约 33.8° <= 协议 600 mrad)
 SERVO_SLEW_RAD_S = 3.1416  # STM32 舵机限速 180°/s (rad/s)
 MOTOR_RAMP_MPS2 = 2.62   # STM32 轮速斜坡 600 RPM/s (m/s^2)
 
-# --- 3. 速度规划与弯道攻弯参数（已通过离线仿真调优）---
-V_STRAIGHT_MAX = 0.66    # 直道极限巡航速度 (m/s，最高可调至 0.68)
-V_CORNER_MIN = 0.23      # 正常阿克曼极急弯最低速度 (m/s)
-A_LAT_MAX = 0.84         # 允许最大稳态向心加速度 (m/s^2，决定过弯速度；地滑可降到 0.70)
-A_BRAKE_PLAN = 1.35      # 入弯前瞻制动减速度规划 (m/s^2，须小于 MOTOR_RAMP_MPS2=2.62)
+# --- 3. 速度规划与弯道攻弯参数（极速 + 内弯贴壁 + 极低偏离，离线仿真 Pareto 最优）---
+V_STRAIGHT_MAX = 0.70    # 直道极限巡航速度 (m/s，满协议上限 700 mm/s)
+V_CORNER_MIN = 0.35      # 正常阿克曼极急弯最低速度 (m/s，高速流畅切弯)
+A_LAT_MAX = 1.30         # 允许最大稳态向心加速度 (m/s^2，决定过弯速度；瓷砖极滑可降至 1.00)
+A_BRAKE_PLAN = 1.85      # 入弯前瞻制动减速度规划 (m/s^2，须小于 MOTOR_RAMP_MPS2=2.62)
 START_LOCK_FRAMES = 2    # 静止发车前需连续锁线帧数
 
-# --- 4. 横向控制（曲率前馈 + Pure Pursuit + Stanley 复合控制）---
-FF_LAG_S = 0.24          # 舵机 + 视觉总相位延迟补偿时间 (s)
-K_FF = 1.15              # 曲率前馈增益
-K_PP = 0.56              # Pure Pursuit 权重
-K_ST_PSI = 0.74          # Stanley 航向误差增益
-K_ST_Y = 2.85            # Stanley 横向误差增益
-ST_V_SOFT = 0.20         # Stanley 低速防发散软化速度 (m/s)
-K_D_PSI = 0.040          # 航向误差微分阻尼
-LD_MIN_M = 0.16          # Pure Pursuit 最小预瞄弧长 (m)
-LD_MAX_M = 0.36          # Pure Pursuit 最大预瞄弧长 (m)
-LD_BASE_M = 0.14         # Pure Pursuit 基础预瞄弧长 (m)
-LD_KV = 0.34             # 速度对预瞄距离的增益 (s)
+# --- 4. 横向控制（曲率前馈 + 内弯贴壁 Apex 偏置 + Pure Pursuit/Stanley）---
+FF_LAG_S = 0.25          # 舵机 + 视觉总相位延迟补偿时间 (s)
+K_FF = 1.25              # 曲率前馈增益
+K_PP = 0.50              # Pure Pursuit 权重
+K_ST_PSI = 0.88          # Stanley 航向误差增益
+K_ST_Y = 4.50            # Stanley 横向误差增益（直道紧贴中线 <1cm，弯道紧贴内壁）
+ST_V_SOFT = 0.18         # Stanley 低速防发散软化速度 (m/s)
+K_D_PSI = 0.032          # 平滑后航向误差微分阻尼
+LD_MIN_M = 0.13          # Pure Pursuit 最小预瞄弧长 (m，急弯收紧防大范围切弯)
+LD_MAX_M = 0.34          # Pure Pursuit 最大预瞄弧长 (m)
+LD_BASE_M = 0.12         # Pure Pursuit 基础预瞄弧长 (m)
+LD_KV = 0.30             # 速度对预瞄距离的增益 (s)
 LD_KK = 0.024            # 曲率增大时自动收紧预瞄距离 (m^2)
-MAX_STEER_STEP = 0.24    # 单帧下发转向最大步长 (rad，电控自身已有 180°/s 平滑)
+MAX_STEER_STEP = 0.28    # 单帧下发转向最大步长 (rad，电控自身已有 180°/s 平滑)
 
-# --- 5. 主动后轮差速过急弯（榨干 STM32 MODE_LEFT/MODE_RIGHT 能力）---
+# 内弯贴壁（Apex-Hugging）参数：直道 0 偏移居中巡线，入弯自动紧贴轨道内壁
+APEX_K_DEADBAND = 0.85   # 曲率死区 (m^-1)，直道及缓弯保持 0 偏移居中跟随
+APEX_BIAS_PER_K = 0.008  # 单位超额曲率对应的内壁贴靠量 (m / m^-1)
+APEX_BIAS_MAX_M = 0.022  # 最大内壁贴靠偏置 (m，约 2.2cm，紧贴内壁不甩偏、不大切)
+
+# --- 5. 主动后轮差速过急弯与弯道盲区续行 ---
 ENABLE_PROACTIVE_DIFF = True
-DIFF_ENTER_KAPPA = 4.85  # 超过阿克曼物理极限 (4.69 m^-1, R<21cm) 且航向差较大时主动切差速
-DIFF_ENTER_PSI_WITH_K = 0.48   # 配合超限曲率触发差速的航向角门槛 (rad，约 27.5°)
-DIFF_ENTER_PSI_HARD = 0.86     # 极大航向角硬触发门槛 (rad，约 49°)
-DIFF_EXIT_PSI = 0.26           # 退出差速切回全速直出的航向角门槛 (rad，约 15°)
-DIFF_EXIT_KAPPA = 3.60         # 退出差速的曲率滞回门槛 (m^-1)
-DIFF_ASSIST_SPEED = 0.27       # 主动差速甩头轮速 (m/s)
+DIFF_ENTER_KAPPA = 8.20  # R=16~20cm 发卡弯优先用连续高速阿克曼贴内壁过弯，仅极端折角/大航向亏欠才切差速点踢
+DIFF_ENTER_PSI_WITH_K = 0.60   # 配合极端曲率触发差速的航向角门槛 (rad，约 34°)
+DIFF_ENTER_PSI_HARD = 1.25     # 极大航向角硬触发门槛 (rad，约 71.6°)
+DIFF_EXIT_PSI = 0.34           # 提早退出差速切回阿克曼全速出弯的航向门槛 (rad，约 19.5°)
+DIFF_EXIT_KAPPA = 4.60         # 退出差速的曲率滞回门槛 (m^-1)
+DIFF_MAX_INSIDE_M = 0.025      # 差速旋转时前轴最大允许内切深度 (m)，防止原地转过度大幅偏离
+DIFF_ASSIST_SPEED = 0.34       # 主动差速快踢轮速 (m/s，缩短停留时间)
 DIFF_YAW_EFF = 0.60            # 差速原地转向有效角速度效率（给 Mini-SLAM 预测用）
 DIFF_FWD_CREEP = 0.08          # 差速时车体微弱前移系数
 
-# --- 6. 地图引导极速盲区过弯与回线参数 ---
-BLIND_MAP_CURVE_MS = 1250      # 已测绘急弯进入 80° 摄像头 ~20cm 盲区时，沿 SLAM 地图精准攻弯的最长时长 (ms)
-BLIND_MAP_STRAIGHT_MS = 220    # 直道上突然丢线（可能是反光或受外力撞偏），最多盲走 220ms 即立刻差速寻线！
-RECOVER_DIFF_SPEED = 0.24      # 真正丢线后差速寻线轮速 (m/s)
+# --- 6. 地图引导极速盲区过弯、弯道惯性贴弯续行与回线参数 ---
+BLIND_MAP_CURVE_MS = 1350      # 已测绘急弯进入 80° 摄像头 ~20cm 盲区时，沿 SLAM 地图精准攻弯的最长时长 (ms)
+BLIND_MAP_STRAIGHT_MS = 180    # 直道上突然丢线（反光或撞偏），最多盲走 180ms 即立刻差速寻线
+ARC_CONT_MIN_KAPPA = 2.4       # 触发“弯道贴弯续行 (ARC_NAV)”的入弯曲率门槛 (m^-1)
+ARC_CONT_SPEED = 0.45          # 弯道盲区满舵续行速度 (m/s，不停车不原地甩尾，沿 R=21cm 高速紧贴发卡弯出弯！)
+ARC_CONT_MAX_DEG = 130.0       # 盲区满舵续行最大累计转角 (度)，超出仍未见线则自动转入差速扫线
+ARC_CONT_MAX_MS = 1650         # 盲区地图+贴弯续行总时长上限 (ms)
+RECOVER_DIFF_SPEED = 0.26      # 真正丢线后差速寻线轮速 (m/s)
 RECOVER_SWEEP_PRIMARY_DEG = 135.0   # 主方向最大扫角 (度)
 RECOVER_SWEEP_REVERSE_DEG = 240.0   # 反向回扫最大扫角 (度)
 RECOVER_TIMEOUT_MS = 3500      # 彻底丢线超时保护停车 (ms)
@@ -774,19 +784,27 @@ class LocalTrackSLAM:
                 best_i = i
         return best_i, best_d
 
-    def update(self, obs_pts, now_ms):
-        """视觉观测融合步：2D Scan-to-Map 位姿修正 + 盲区保留与前沿拼接。"""
+    def update(self, obs_pts, now_ms, allow_far_reset=False):
+        """视觉观测融合步：2D Scan-to-Map 位姿修正 + 远端串线防护 + 盲区保留与前沿拼接。
+
+        返回 True 表示本帧观测有效更新了地图；False 表示无观测或忽略了远端不相连的串线弯段。
+        """
         if not obs_pts:
             # 无观测时仅裁剪甩到车后过远的旧地图点
             self._prune_behind()
-            return
-
-        self.last_obs_time_ms = now_ms
+            return False
 
         if len(self.map_pts) < 3:
             if len(obs_pts) >= 2:
                 self._seed_from_obs(obs_pts)
-            return
+                self.last_obs_time_ms = now_ms
+                return True
+            return False
+
+        # 计算当前局部地图在前轴前方还剩多少已测绘长度
+        fi_cur, _ = self._find_nearest_idx(WHEELBASE_M, 0.0)
+        map_ahead_cur = max(0, len(self.map_pts) - 1 - fi_cur) * self.DS
+        is_far_obs = (obs_pts[0][0] > (CAM_X_M + 0.34))
 
         if len(obs_pts) == 1:
             # 单点仅作轻量位姿微调，不破坏整条弧线地图
@@ -795,8 +813,11 @@ class LocalTrackSLAM:
             if d < 0.14:
                 mx, my, _ = self.map_pts[idx]
                 self._transform_map(-0.25 * (ox - mx), -0.25 * (oy - my), 0.0)
+                self.last_obs_time_ms = now_ms
+                self._prune_behind()
+                return True
             self._prune_behind()
-            return
+            return False
 
         # 1. Scan-to-Map 2D 残差计算（轻量 ICP 定位修正）
         matches = []
@@ -808,22 +829,55 @@ class LocalTrackSLAM:
                 sum_err += d
 
         if len(matches) < 2:
+            # 若地图前端刚好连得上这批新观测（例如刚跨过一小块反光区），则顺滑拼接而非重建！
+            if len(self.map_pts) >= 2:
+                m_end = self.map_pts[-1]
+                m_prev = self.map_pts[-2]
+                gap_dx = obs_pts[0][0] - m_end[0]
+                gap_dy = obs_pts[0][1] - m_end[1]
+                gap_d = math.hypot(gap_dx, gap_dy)
+                if 0.02 <= gap_d <= 0.24:
+                    tx = m_end[0] - m_prev[0]
+                    ty = m_end[1] - m_prev[1]
+                    tn = math.hypot(tx, ty)
+                    if tn > 1e-4 and (gap_dx * tx + gap_dy * ty) / (gap_d * tn) > 0.25:
+                        fused = list(self.map_pts) + list(obs_pts)
+                        self.map_pts = self._resample_and_smooth(fused, self.DS, smooth_iters=1)
+                        self._prune_behind()
+                        self.mismatch_streak = 0
+                        self.last_obs_time_ms = now_ms
+                        return True
+
+            # 核心防护：当车头近处已有可靠 SLAM 地图时，绝不允许远端 (>34cm) 孤立的 S 弯/回程弯覆盖当前地图！
+            if is_far_obs and (not allow_far_reset) and map_ahead_cur >= 0.10:
+                self._prune_behind()
+                return False
+
             self.mismatch_streak += 1
             if self.mismatch_streak >= 2:
-                # 地图与视觉严重失配（如刚回线重锁），果断用新观测重建
+                # 地图与近处视觉严重失配（如刚回线重锁），果断用新观测重建
                 self._seed_from_obs(obs_pts)
                 self.mismatch_streak = 0
-            return
+                self.last_obs_time_ms = now_ms
+                return True
+            self._prune_behind()
+            return False
 
         mean_err = sum_err / float(len(matches))
         if mean_err > 0.14:
+            if is_far_obs and (not allow_far_reset) and map_ahead_cur >= 0.10:
+                self._prune_behind()
+                return False
             self.mismatch_streak += 1
             if self.mismatch_streak >= 2:
                 self._seed_from_obs(obs_pts)
                 self.mismatch_streak = 0
-                return
+                self.last_obs_time_ms = now_ms
+                return True
         else:
             self.mismatch_streak = 0
+
+        self.last_obs_time_ms = now_ms
 
         # 计算加权平移残差（观测点 - 地图点）与切向角残差
         sw = sdx = sdy = sth = 0.0
@@ -892,6 +946,7 @@ class LocalTrackSLAM:
 
         self.map_pts = self._resample_and_smooth(fused, self.DS, smooth_iters=1)
         self._prune_behind()
+        return True
 
     def _prune_behind(self):
         if len(self.map_pts) < 3:
@@ -921,23 +976,74 @@ class LocalTrackSLAM:
         return clamp((2.0 * cross) / denom, -12.0, 12.0)
 
     def query(self, est_speed):
-        """查询当前车头相对局部地图的精确横向误差、航向误差、曲率前瞻与纯跟踪目标。"""
+        """连续子段投影查询：消除离散索引跳变抖动，输出平滑的横向/航向误差、曲率前瞻与内壁预瞄目标。"""
         q = TrackQuery()
         pts = self.map_pts
         n = len(pts)
         if n < 3:
             return q
 
-        # 1. 找到离前轴 (L, 0) 最近的地图点
-        fi, _ = self._find_nearest_idx(WHEELBASE_M, 0.0)
-        # 确保前轴点后有足够切向计算点
-        i0 = max(0, fi - 1)
-        i1 = min(n - 1, fi + 2)
-        if i1 == i0:
+        # 0. 计算地图累计弧长
+        cum = [0.0] * n
+        for i in range(1, n):
+            cum[i] = cum[i - 1] + math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+        total_s = cum[-1]
+        if total_s < 0.02:
             return q
 
-        tx = pts[i1][0] - pts[i0][0]
-        ty = pts[i1][1] - pts[i0][1]
+        def sample_xy(s_val):
+            if s_val <= 0.0:
+                return pts[0][0], pts[0][1]
+            if s_val >= total_s:
+                return pts[-1][0], pts[-1][1]
+            lo = 0
+            hi = n - 1
+            while lo + 1 < hi:
+                mid = (lo + hi) >> 1
+                if cum[mid] <= s_val:
+                    lo = mid
+                else:
+                    hi = mid
+            ds_seg = cum[lo + 1] - cum[lo]
+            t = 0.0 if ds_seg < 1e-7 else (s_val - cum[lo]) / ds_seg
+            return (
+                pts[lo][0] + t * (pts[lo + 1][0] - pts[lo][0]),
+                pts[lo][1] + t * (pts[lo + 1][1] - pts[lo][1]),
+            )
+
+        # 1. 前轴 (L, 0) 到地图折线的连续最近点投影（彻底消除 3cm 阶跃跳变！）
+        best_d2 = 1e18
+        best_i = 0
+        best_t = 0.0
+        best_px = pts[0][0]
+        best_py = pts[0][1]
+        for i in range(n - 1):
+            x0, y0 = pts[i][0], pts[i][1]
+            sx = pts[i + 1][0] - x0
+            sy = pts[i + 1][1] - y0
+            l2 = sx * sx + sy * sy
+            if l2 < 1e-9:
+                t = 0.0
+            else:
+                t = clamp(((WHEELBASE_M - x0) * sx + (0.0 - y0) * sy) / l2, 0.0, 1.0)
+            px = x0 + t * sx
+            py = y0 + t * sy
+            d2 = (WHEELBASE_M - px) * (WHEELBASE_M - px) + py * py
+            if d2 < best_d2:
+                best_d2 = d2
+                best_i = i
+                best_t = t
+                best_px = px
+                best_py = py
+
+        s_front = cum[best_i] + best_t * (cum[best_i + 1] - cum[best_i])
+        fi = best_i if best_t < 0.5 else min(n - 1, best_i + 1)
+
+        # 用连续弧长前后各 4.5cm 弦求平滑切向，彻底消除跳点引起的 d_psi 锯齿震荡
+        x_b, y_b = sample_xy(max(0.0, s_front - 0.045))
+        x_f, y_f = sample_xy(min(total_s, s_front + 0.045))
+        tx = x_f - x_b
+        ty = y_f - y_b
         tn = math.hypot(tx, ty)
         if tn < 1e-5:
             return q
@@ -947,9 +1053,8 @@ class LocalTrackSLAM:
         # 轨道切向与车体前向 (+x) 的夹角（轨道向左偏 -> +e_psi）
         e_psi = math.atan2(ty, tx)
         # 前轴到轨道的有符号横向距离（轨道在前轴左侧 -> +e_y）
-        rx = pts[fi][0] - WHEELBASE_M
-        ry = pts[fi][1] - 0.0
-        # 法向向左为 (-ty, tx)，取投影
+        rx = best_px - WHEELBASE_M
+        ry = best_py - 0.0
         e_y = -ty * rx + tx * ry
 
         # 2. 计算整条前方地图的曲率剖面（弦长 span=3 -> 9cm 基线，抗噪且保急弯）
@@ -957,30 +1062,46 @@ class LocalTrackSLAM:
         kappas = [0.0] * n
         for i in range(span, n - span):
             kappas[i] = self._menger_curvature(pts[i - span], pts[i], pts[i + span])
-        # 边界延续
         for i in range(0, min(span, n)):
             kappas[i] = kappas[min(span, n - 1)]
         for i in range(max(0, n - span), n):
             kappas[i] = kappas[max(0, n - span - 1)]
 
-        # 计算从前轴开始的累计弧长
-        ahead_cnt = n - fi
-        q.map_ahead_m = (ahead_cnt - 1) * self.DS
+        q.map_ahead_m = max(0.0, total_s - s_front)
 
-        # 当前曲率（前轴前方 0 ~ 12cm 均值）
-        k_now_end = min(n, fi + 5)
-        k_now_slice = kappas[fi:k_now_end]
-        kappa_now = sum(k_now_slice) / float(len(k_now_slice)) if k_now_slice else 0.0
+        def sample_kappa(s_val):
+            if s_val <= 0.0:
+                return kappas[0]
+            if s_val >= total_s:
+                return kappas[-1]
+            lo = 0
+            hi = n - 1
+            while lo + 1 < hi:
+                mid = (lo + hi) >> 1
+                if cum[mid] <= s_val:
+                    lo = mid
+                else:
+                    hi = mid
+            ds_seg = cum[lo + 1] - cum[lo]
+            t = 0.0 if ds_seg < 1e-7 else (s_val - cum[lo]) / ds_seg
+            return kappas[lo] + t * (kappas[lo + 1] - kappas[lo])
+
+        # 当前曲率（前轴前方 0 ~ 10cm 连续采样均值）
+        kappa_now = (
+            sample_kappa(s_front)
+            + sample_kappa(s_front + 0.04)
+            + sample_kappa(s_front + 0.08)
+        ) / 3.0
 
         # 相位延迟前馈曲率（提前 s_ff = est_speed * FF_LAG_S）
         s_ff = clamp(est_speed * FF_LAG_S, 0.06, 0.28)
-        ff_idx = min(n - 1, fi + int(round(s_ff / self.DS)))
-        # 在 ff_idx 附近取 3 点均值，防止单点毛刺
-        f_lo = max(fi, ff_idx - 1)
-        f_hi = min(n, ff_idx + 2)
-        kappa_ff = sum(kappas[f_lo:f_hi]) / float(f_hi - f_lo)
+        kappa_ff = (
+            sample_kappa(s_front + s_ff - 0.03)
+            + sample_kappa(s_front + s_ff)
+            + sample_kappa(s_front + s_ff + 0.03)
+        ) / 3.0
 
-        # 前方制动前瞻窗口内最大曲率与距离（融合 Menger 局部曲率 + 远端切向总转角估计，提前识别 90°/180° 发卡弯！）
+        # 前方制动前瞻窗口内最大曲率与距离（融合 Menger 局部曲率 + 远端切向总转角估计）
         peak_abs = 0.0
         peak_signed = 0.0
         d_peak = 0.60
@@ -990,9 +1111,8 @@ class LocalTrackSLAM:
             if ka > peak_abs:
                 peak_abs = ka
                 peak_signed = kappas[i]
-                d_peak = (i - fi) * self.DS
+                d_peak = max(0.0, cum[i] - s_front)
 
-        # 补充远端折弯检测：若前方地图切向相对前轴切向快速大角度偏转，即使末端只有少数点也立刻提前制动！
         if horizon_end - fi >= 5:
             base_ang = e_psi
             for i in range(fi + 3, horizon_end - 1):
@@ -1001,8 +1121,7 @@ class LocalTrackSLAM:
                 if seg_dx * seg_dx + seg_dy * seg_dy > 1e-6:
                     seg_ang = math.atan2(seg_dy, seg_dx)
                     d_ang = wrap_angle(seg_ang - base_ang)
-                    s_here = (i - fi) * self.DS
-                    # 等效弯曲曲率：大折角强制提前拉高曲率预警
+                    s_here = max(0.03, cum[i] - s_front)
                     if abs(d_ang) > 0.42:
                         k_turn = d_ang / max(0.14, s_here * 0.72)
                         if abs(k_turn) > peak_abs:
@@ -1010,16 +1129,31 @@ class LocalTrackSLAM:
                             peak_signed = clamp(k_turn, -10.0, 10.0)
                             d_peak = min(d_peak, s_here * 0.80)
 
-        # 3. 速度+曲率自适应 Pure Pursuit 预瞄点（沿地图弧长取点）
+        # 3. 速度+曲率自适应 Pure Pursuit 预瞄点（连续弧长插值 + 内弯贴壁偏置！）
         ld_des = clamp(
-            LD_BASE_M + LD_KV * est_speed - LD_KK * max(abs(kappa_now), peak_abs * 0.6),
+            LD_BASE_M + LD_KV * est_speed - LD_KK * max(abs(kappa_now), peak_abs * 0.65),
             LD_MIN_M,
             LD_MAX_M,
         )
-        ld_steps = max(2, int(round(ld_des / self.DS)))
-        ti = min(n - 1, fi + ld_steps)
-        lx, ly = pts[ti][0], pts[ti][1]
-        # Pure Pursuit 相对后轴 (0, 0) 的几何角
+        s_la = min(total_s, s_front + ld_des)
+        lx, ly = sample_xy(s_la)
+        # 在预瞄点处施加一致的内弯贴壁偏置（直道为 0，偏离较大时自动衰减偏置优先回线）
+        k_la = 0.55 * sample_kappa(s_la) + 0.45 * kappa_ff
+        k_la_exc = max(0.0, abs(k_la) - APEX_K_DEADBAND)
+        if k_la_exc > 0.0:
+            bias_fade = clamp(1.0 - max(0.0, abs(e_y) - 0.025) / 0.045, 0.0, 1.0)
+            bias_la = (1.0 if k_la > 0.0 else -1.0) * clamp(k_la_exc * APEX_BIAS_PER_K, 0.0, APEX_BIAS_MAX_M) * bias_fade
+            lxb, lyb = sample_xy(max(0.0, s_la - 0.04))
+            lxf, lyf = sample_xy(min(total_s, s_la + 0.04))
+            ltx = lxf - lxb
+            lty = lyf - lyb
+            ltn = math.hypot(ltx, lty)
+            if ltn > 1e-5:
+                ltx /= ltn
+                lty /= ltn
+                lx -= bias_la * lty
+                ly += bias_la * ltx
+
         ld_actual = max(0.10, math.hypot(lx, ly))
         alpha = math.atan2(ly, lx)
 
@@ -1053,12 +1187,15 @@ class ApexRaceController:
         self.diff_dir = 0
         self.diff_swept_rad = 0.0
         self.prev_e_psi = None
+        self.d_psi_filt = 0.0
 
         # 丢线回线状态
         self.lost_start_ms = None
         self.recover_dir = 0
         self.recover_swept_rad = 0.0
-        self.recover_phase = 0   # 0=盲区地图续航, 1=主方向扫线, 2=反向回扫
+        self.arc_swept_rad = 0.0
+        self.blind_curve_k_max = 0.0
+        self.recover_phase = 0   # 0=盲区地图导航, 1=弯道贴弯续行(ARC_NAV), 2=主方向差速扫线, 3=反向回扫
         self.recover_relock_streak = 0
         self.last_good_dir = 0
         self.last_query = TrackQuery()
@@ -1125,30 +1262,40 @@ class ApexRaceController:
         return clamp(v, V_CORNER_MIN, V_STRAIGHT_MAX)
 
     def _compute_lateral_steer(self, q, dt_s):
-        """曲率前馈 + Pure Pursuit + Stanley 复合前轮转角解算。"""
+        """曲率前馈 + 内弯贴壁偏置 + Pure Pursuit + Stanley 复合前轮转角解算。"""
         # 1. 曲率前馈（提前抵消舵机 180°/s 滞后）
         delta_ff = math.atan(WHEELBASE_M * q.kappa_ff) * K_FF
 
-        # 2. 地图纯跟踪 Pure Pursuit
+        # 2. 地图纯跟踪 Pure Pursuit（目标点已施加内弯贴壁偏置）
         sin_a = math.sin(q.lookahead_alpha)
         delta_pp = math.atan((2.0 * WHEELBASE_M * sin_a) / max(0.10, q.lookahead_dist))
 
-        # 3. 前轴 Stanley 横向 + 航向纠偏
-        v_eff = max(0.10, self.slam.est_speed)
-        delta_st = K_ST_PSI * q.e_psi + math.atan((K_ST_Y * q.e_y) / (v_eff + ST_V_SOFT))
+        # 3. 前轴 Stanley 横向 + 航向纠偏（叠加一致的内弯贴壁偏置；直道为 0，且偏离较大时自动衰减偏置优先回线）
+        k_eff_bias = 0.55 * q.kappa_now + 0.45 * q.kappa_ff
+        k_exc = max(0.0, abs(k_eff_bias) - APEX_K_DEADBAND)
+        apex_bias = 0.0
+        if k_exc > 0.0:
+            bias_fade = clamp(1.0 - max(0.0, abs(q.e_y) - 0.025) / 0.045, 0.0, 1.0)
+            apex_bias = (1.0 if k_eff_bias > 0.0 else -1.0) * clamp(k_exc * APEX_BIAS_PER_K, 0.0, APEX_BIAS_MAX_M) * bias_fade
+        e_y_target = q.e_y + apex_bias
 
-        # 4. 航向误差阻尼（抑制高速出弯摆尾）
-        d_psi = 0.0
+        v_eff = max(0.10, self.slam.est_speed)
+        delta_st = K_ST_PSI * q.e_psi + math.atan((K_ST_Y * e_y_target) / (v_eff + ST_V_SOFT))
+
+        # 4. 平滑航向误差微分阻尼（抑制高速出弯摆尾，无阶跃毛刺）
         if self.prev_e_psi is not None and 0.005 < dt_s < 0.25:
-            d_psi = clamp((q.e_psi - self.prev_e_psi) / dt_s, -6.0, 6.0)
+            d_psi_raw = clamp((q.e_psi - self.prev_e_psi) / dt_s, -5.0, 5.0)
+            self.d_psi_filt = 0.55 * self.d_psi_filt + 0.45 * d_psi_raw
+        else:
+            self.d_psi_filt = 0.0
         self.prev_e_psi = q.e_psi
 
-        # 综合融合（前馈 + 反馈，避免重复叠加导致过转）
+        # 综合融合（前馈 + 反馈）
         raw_steer = (
             K_PP * delta_pp
             + (1.0 - K_PP) * delta_st
-            + 0.42 * delta_ff
-            + K_D_PSI * d_psi
+            + 0.48 * delta_ff
+            + K_D_PSI * self.d_psi_filt
         )
         return clamp(raw_steer, -MAX_STEER, MAX_STEER)
 
@@ -1179,18 +1326,19 @@ class ApexRaceController:
             self.last_command.mode,
         )
 
-        # 2. 视觉观测融合更新局部 SLAM 地图
+        # 2. 视觉观测融合更新局部 SLAM 地图（带远端串线防护）
+        allow_far_reset = (not self.running) or (self.recover_phase >= 1)
         if vframe.valid:
-            self.slam.update(vframe.obs_pts, now_ms)
+            obs_ok = self.slam.update(vframe.obs_pts, now_ms, allow_far_reset=allow_far_reset)
         else:
-            self.slam.update([], now_ms)
+            obs_ok = self.slam.update([], now_ms, allow_far_reset=allow_far_reset)
 
         q = self.slam.query(self.slam.est_speed)
         self.last_query = q
 
         # 3. 静止起步保护：尚未发车时要求连续稳定看到黑线再起步
         if not self.running:
-            if vframe.valid and q.valid:
+            if obs_ok and q.valid:
                 self.valid_streak += 1
                 if self.valid_streak >= START_LOCK_FRAMES:
                     self.running = True
@@ -1203,11 +1351,11 @@ class ApexRaceController:
                 self.status = "WAIT_LINE"
                 return self.send(stop_command())
 
-        # 4. 正常巡线 / 主动差速攻弯（只要当前帧看到黑线，且如果刚在回线中需满足防误锁）
-        if vframe.valid and q.valid:
+        # 4. 正常巡线 / 主动差速攻弯（只要当前帧近处有效锁线）
+        if obs_ok and q.valid:
             if self.lost_start_ms is not None:
-                # 若刚刚在差速回线中大幅度旋转过，立刻用新鲜观测重置地图，防止旧地图残影反拉舵角！
-                if self.recover_swept_rad > 0.35 and len(vframe.obs_pts) >= 3:
+                # 若刚刚在差速回线或盲区大转角续行中旋转过，立刻用新鲜观测重置地图，防止旧地图残影反拉舵角！
+                if (self.recover_swept_rad > 0.35 or self.arc_swept_rad > 0.30) and len(vframe.obs_pts) >= 3:
                     self.slam._seed_from_obs(vframe.obs_pts)
                     q = self.slam.query(self.slam.est_speed)
                     self.last_query = q
@@ -1221,28 +1369,35 @@ class ApexRaceController:
                 self.lost_start_ms = None
                 self.recover_phase = 0
                 self.recover_swept_rad = 0.0
+                self.arc_swept_rad = 0.0
+                self.blind_curve_k_max = 0.0
                 self.recover_relock_streak = 0
                 self.prev_e_psi = q.e_psi
+                self.d_psi_filt = 0.0
 
             # 记忆强可信弯道方向
             d_est = self._infer_turn_direction(q)
             if abs(q.e_psi) > 0.14 or abs(q.kappa_now) > 1.5 or abs(q.kappa_peak_signed) > 2.0:
                 self.last_good_dir = d_est
 
-            # 主动差速急弯辅助（带滞回防抖动）
+            # 主动差速急弯辅助（带内切深度保护，防止原地旋转过深切弯）
             if ENABLE_PROACTIVE_DIFF:
                 need_diff_k = (abs(q.kappa_now) >= DIFF_ENTER_KAPPA) and (abs(q.e_psi) >= DIFF_ENTER_PSI_WITH_K)
                 need_diff_psi = abs(q.e_psi) >= DIFF_ENTER_PSI_HARD
                 if not self.diff_active:
                     if need_diff_k or need_diff_psi:
-                        self.diff_active = True
-                        self.diff_dir = 1 if (q.e_psi + 0.08 * q.kappa_now) >= 0.0 else -1
-                        self.diff_swept_rad = 0.0
+                        cand_dir = 1 if (q.e_psi + 0.08 * q.kappa_now) >= 0.0 else -1
+                        inside_depth = -cand_dir * q.e_y
+                        if inside_depth < DIFF_MAX_INSIDE_M:
+                            self.diff_active = True
+                            self.diff_dir = cand_dir
+                            self.diff_swept_rad = 0.0
                 else:
                     self.diff_swept_rad += abs(dtheta_pred)
-                    # 车头已基本对正弯道切线且曲率回落，立刻退出差速全速出弯
+                    inside_depth = -self.diff_dir * q.e_y
                     wrong_side = (self.diff_dir * q.e_psi) < -0.10
-                    if wrong_side or (abs(q.e_psi) <= DIFF_EXIT_PSI and abs(q.kappa_now) <= DIFF_EXIT_KAPPA):
+                    too_deep_inside = (inside_depth >= DIFF_MAX_INSIDE_M) and (abs(q.e_psi) < 0.62)
+                    if wrong_side or too_deep_inside or (abs(q.e_psi) <= DIFF_EXIT_PSI and abs(q.kappa_now) <= DIFF_EXIT_KAPPA):
                         self.diff_active = False
                         if self.diff_swept_rad > 0.45 and len(vframe.obs_pts) >= 3:
                             self.slam._seed_from_obs(vframe.obs_pts)
@@ -1267,6 +1422,8 @@ class ApexRaceController:
         if self.lost_start_ms is None:
             self.lost_start_ms = now_ms
             self.recover_swept_rad = 0.0
+            self.arc_swept_rad = 0.0
+            self.blind_curve_k_max = max(abs(q.kappa_now), abs(q.kappa_ff)) if q.valid else 0.0
             self.recover_dir = self._infer_turn_direction(q)
             self.recover_phase = 0
 
@@ -1280,35 +1437,46 @@ class ApexRaceController:
             return self.send(stop_command())
 
         # 阶段 0：Mini-SLAM 盲区精准巡航/攻弯
-        # 只有“近在车头/刚入盲区的已测绘急弯”才放行 1250ms 盲区过弯；
-        # 若车头当前还是直道（弯道还远在 >26cm 外）却突然丢线，说明遭遇撞偏/严重打滑，仅允许 180ms 过反光即立刻差速寻线！
         if self.recover_phase == 0:
+            if q.valid:
+                k_loc = max(abs(q.kappa_now), abs(q.kappa_ff))
+                if k_loc > self.blind_curve_k_max:
+                    self.blind_curve_k_max = k_loc
+                if q.d_peak <= 0.28 and q.kappa_peak_abs > self.blind_curve_k_max:
+                    self.blind_curve_k_max = q.kappa_peak_abs
+
             is_immediate_curve = q.valid and (
                 abs(q.kappa_now) >= 1.8
                 or abs(q.kappa_ff) >= 2.2
                 or (q.kappa_peak_abs >= 2.8 and q.d_peak <= 0.26)
                 or abs(q.e_psi) >= 0.40
+                or self.blind_curve_k_max >= ARC_CONT_MIN_KAPPA
             )
-            blind_budget_ms = BLIND_MAP_CURVE_MS if is_immediate_curve else 180
+            blind_budget_ms = BLIND_MAP_CURVE_MS if is_immediate_curve else BLIND_MAP_STRAIGHT_MS
             if q.valid and q.map_ahead_m >= 0.05 and lost_ms <= blind_budget_ms:
-                # 更新最可信弯向记忆（防止地图跑完后切寻线转反）
+                # 更新最可信弯向记忆（防止地图跑完后切续行/寻线转反）
                 if abs(q.e_psi) > 0.14 or abs(q.kappa_now) > 1.5:
                     self.recover_dir = self._infer_turn_direction(q)
                     self.last_good_dir = self.recover_dir
 
-                # 盲区内同样支持主动差速辅助（专克 R=16~20cm 超限发卡弯与 90° 弯！）
+                # 盲区内同样支持主动差速辅助（带内切深度保护）
                 if ENABLE_PROACTIVE_DIFF:
                     need_diff_k = (abs(q.kappa_now) >= DIFF_ENTER_KAPPA) and (abs(q.e_psi) >= DIFF_ENTER_PSI_WITH_K)
                     need_diff_psi = abs(q.e_psi) >= DIFF_ENTER_PSI_HARD
                     if not self.diff_active:
                         if need_diff_k or need_diff_psi:
-                            self.diff_active = True
-                            self.diff_dir = 1 if (q.e_psi + 0.08 * q.kappa_now) >= 0.0 else -1
-                            self.diff_swept_rad = 0.0
+                            cand_dir = 1 if (q.e_psi + 0.08 * q.kappa_now) >= 0.0 else -1
+                            inside_depth = -cand_dir * q.e_y
+                            if inside_depth < DIFF_MAX_INSIDE_M:
+                                self.diff_active = True
+                                self.diff_dir = cand_dir
+                                self.diff_swept_rad = 0.0
                     else:
                         self.diff_swept_rad += abs(dtheta_pred)
+                        inside_depth = -self.diff_dir * q.e_y
                         wrong_side = (self.diff_dir * q.e_psi) < -0.10
-                        if wrong_side or (abs(q.e_psi) <= DIFF_EXIT_PSI and abs(q.kappa_now) <= DIFF_EXIT_KAPPA):
+                        too_deep_inside = (inside_depth >= DIFF_MAX_INSIDE_M) and (abs(q.e_psi) < 0.62)
+                        if wrong_side or too_deep_inside or (abs(q.e_psi) <= DIFF_EXIT_PSI and abs(q.kappa_now) <= DIFF_EXIT_KAPPA):
                             self.diff_active = False
                             self.diff_swept_rad = 0.0
                     if self.diff_active:
@@ -1316,25 +1484,43 @@ class ApexRaceController:
                         return self.send(diff_command(self.diff_dir, DIFF_ASSIST_SPEED))
 
                 steer = self._compute_lateral_steer(q, dt_s)
-                # 盲区按地图物理限速行驶（适度保守 0.88x 防止打滑漂移）
-                speed = clamp(self._compute_race_speed(q) * 0.88, V_CORNER_MIN, 0.42)
+                # 盲区按地图物理限速行驶（保留较高过弯速度，贴内壁高速冲出弯心）
+                speed = clamp(self._compute_race_speed(q) * 0.94, V_CORNER_MIN, 0.50)
                 self.status = "MAP_NAV"
                 return self.send(MotionCommand(speed, steer, MODE_NORMAL))
 
-            # 地图已跑完仍未见线 -> 无缝切入定向差速寻线
+            # 地图已跑完仍未见线：
+            # 若刚处于急弯中（如 180° 发卡弯后半段），绝不停车原地甩尾，而是进入阶段 1 满舵阿克曼贴弯高速续行！
+            # 若是在直道上意外丢线（如外力撞偏），跳过续行直接切阶段 2 差速寻线！
             self.diff_active = False
             self.prev_e_psi = None
-            self.recover_phase = 1
-            self.recover_swept_rad = 0.0
+            self.d_psi_filt = 0.0
             self.recover_dir = self._infer_turn_direction(q)
+            if self.blind_curve_k_max >= ARC_CONT_MIN_KAPPA and lost_ms < ARC_CONT_MAX_MS:
+                self.recover_phase = 1
+                self.arc_swept_rad = 0.0
+            else:
+                self.recover_phase = 2
+                self.recover_swept_rad = 0.0
 
-        # 阶段 1 & 2：基于累计偏航角闭环的定向差速寻线
+        # 阶段 1：弯道惯性贴弯续行 (ARC_NAV) —— 满舵阿克曼不停顿绕过 180° 发卡弯盲区，直到出弯线进入视野！
+        if self.recover_phase == 1:
+            self.arc_swept_rad += abs(dtheta_pred)
+            if self.arc_swept_rad < math.radians(ARC_CONT_MAX_DEG) and lost_ms < ARC_CONT_MAX_MS:
+                self.status = "ARC_L" if self.recover_dir > 0 else "ARC_R"
+                return self.send(MotionCommand(ARC_CONT_SPEED, self.recover_dir * MAX_STEER, MODE_NORMAL))
+            # 贴弯续行仍未看到出口线，无缝降级为差速扫线
+            self.recover_phase = 2
+            self.recover_swept_rad = 0.0
+
+        # 阶段 2 & 3：基于累计偏航角闭环的定向差速寻线
         self.diff_active = False
         self.prev_e_psi = None
+        self.d_psi_filt = 0.0
         self.recover_swept_rad += abs(dtheta_pred)
-        if self.recover_phase == 1:
+        if self.recover_phase == 2:
             if self.recover_swept_rad >= math.radians(RECOVER_SWEEP_PRIMARY_DEG):
-                self.recover_phase = 2
+                self.recover_phase = 3
                 self.recover_dir = -self.recover_dir
                 self.recover_swept_rad = 0.0
             self.status = "REC_L" if self.recover_dir > 0 else "REC_R"

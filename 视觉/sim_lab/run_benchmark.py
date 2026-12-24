@@ -60,6 +60,53 @@ def advance_track_progress(x, y, pts, prog_idx, closed=False):
     return new_idx, best_delta, true_cte
 
 
+def _compute_signed_breakdown(traj, pts, closed):
+    """Compute straight-line mean CTE and corner inside/outside peak deviation (cm)."""
+    n = len(pts)
+    st_list = []
+    max_in = 0.0
+    max_out = 0.0
+    for row in traj:
+        fx, fy = row["fx"], row["fy"]
+        bi = 0
+        bd = 1e9
+        for i in range(0, n, 2):
+            d = math.hypot(fx - pts[i][0], fy - pts[i][1])
+            if d < bd:
+                bd = d
+                bi = i
+        i0 = (bi - 2) % n if closed else max(0, bi - 2)
+        i1 = (bi + 2) % n if closed else min(n - 1, bi + 2)
+        tx, ty = pts[i1][0] - pts[i0][0], pts[i1][1] - pts[i0][1]
+        tn = math.hypot(tx, ty)
+        if tn < 1e-6:
+            continue
+        tx /= tn
+        ty /= tn
+        sd = (-ty * (fx - pts[bi][0]) + tx * (fy - pts[bi][1])) * 100.0
+        sp = 8
+        p0 = pts[(bi - sp) % n] if closed else pts[max(0, bi - sp)]
+        p1 = pts[bi]
+        p2 = pts[(bi + sp) % n] if closed else pts[min(n - 1, bi + sp)]
+        ax, ay = p1[0] - p0[0], p1[1] - p0[1]
+        bx, by = p2[0] - p1[0], p2[1] - p1[1]
+        cx, cy = p2[0] - p0[0], p2[1] - p0[1]
+        den = math.hypot(ax, ay) * math.hypot(bx, by) * math.hypot(cx, cy)
+        k = (2.0 * (ax * by - ay * bx)) / den if den > 1e-6 else 0.0
+        if abs(k) < 0.8:
+            st_list.append(abs(sd))
+        else:
+            in_cm = sd if k > 0 else -sd
+            if in_cm >= 0.0:
+                if in_cm > max_in:
+                    max_in = in_cm
+            else:
+                if -in_cm > max_out:
+                    max_out = -in_cm
+    mean_st = (sum(st_list) / float(len(st_list))) if st_list else 0.0
+    return mean_st, max_in, max_out
+
+
 def run_episode(
     algo_name,
     mod,
@@ -67,6 +114,7 @@ def run_episode(
     cam_pitch_deg=13.0,
     cam_h_m=0.145,
     diff_yaw_eff=0.60,
+    max_lat_accel=2.0,
     fps=25.0,
     max_time_s=18.0,
     enable_glare=True,
@@ -85,7 +133,7 @@ def run_episode(
     glare = track["glare_spots"] if enable_glare else ()
 
     cam = CameraModel(cam_x_m=0.145, cam_h_m=cam_h_m, pitch_deg=cam_pitch_deg)
-    veh = AckermannVehicle(x=sx, y=sy, theta=sth, diff_yaw_eff=diff_yaw_eff)
+    veh = AckermannVehicle(x=sx, y=sy, theta=sth, diff_yaw_eff=diff_yaw_eff, max_lat_accel=max_lat_accel)
 
     if algo_name == "final_task":
         if overrides:
@@ -213,6 +261,7 @@ def run_episode(
     if not finished and not fail_reason:
         fail_reason = "TIMEOUT(%.0f%%)" % completion
 
+    mean_st_cm, max_in_cm, max_out_cm = _compute_signed_breakdown(traj, pts, closed)
     return {
         "algo": algo_name,
         "track": track["name"],
@@ -222,6 +271,9 @@ def run_episode(
         "avg_v": speed_sum / float(n_run),
         "mean_cte_cm": (cte_sum / float(n_run)) * 100.0,
         "max_cte_cm": max_cte * 100.0,
+        "straight_cte_cm": mean_st_cm,
+        "max_in_cm": max_in_cm,
+        "max_out_cm": max_out_cm,
         "offtrack_pct": 100.0 * offtrack_frames / float(n_run),
         "recover_pct": 100.0 * recover_frames / float(n_run),
         "diff_pct": 100.0 * diff_frames / float(n_run),
@@ -282,7 +334,7 @@ def generate_html_report(results_pairs, out_path):
           <h3>{ft['track']}</h3>
           <div class="stats">
             <span style="color:{t3_col}"><b>task3</b>: {t3_badge} | avgV={t3['avg_v']:.2f} | maxCTE={t3['max_cte_cm']:.1f}cm</span><br/>
-            <span style="color:{ft_col}"><b>final_task</b>: {ft_badge} | avgV={ft['avg_v']:.2f} | meanCTE={ft['mean_cte_cm']:.1f}cm | maxCTE={ft['max_cte_cm']:.1f}cm | diff={ft['diff_pct']:.0f}%</span>
+            <span style="color:{ft_col}"><b>final_task</b>: {ft_badge} | avgV={ft['avg_v']:.2f} | meanCTE={ft['mean_cte_cm']:.1f}cm | maxCTE={ft['max_cte_cm']:.1f}cm | 直道={ft['straight_cte_cm']:.1f}cm | 内贴={ft['max_in_cm']:.1f}cm | 外偏={ft['max_out_cm']:.1f}cm</span>
           </div>
           <svg width="{W}" height="{H}" viewBox="0 0 {W} {H}">
             <rect width="{W}" height="{H}" fill="#151922" rx="8"/>
@@ -324,7 +376,7 @@ def main():
     final_mod = load_module("final_task", os.path.join(SRC_DIR, "final_task.py"))
 
     print("=== A/B BENCHMARK: task3_vision_nav vs final_task (pitch=13deg, H=0.145m, 60cm tiles + glare) ===")
-    hdr = f"{'Track':<20} | {'Algo':<10} | {'Result':<16} | {'Time':>6} | {'AvgV':>5} | {'MeanCTE':>7} | {'MaxCTE':>6} | {'Diff%':>5} | {'Rec%':>5}"
+    hdr = f"{'Track':<20} | {'Algo':<10} | {'Result':<16} | {'Time':>6} | {'AvgV':>5} | {'MeanCTE':>7} | {'MaxCTE':>6} | {'StrCTE':>6} | {'InMax':>6} | {'OutMax':>6}"
     print(hdr)
     print("-" * len(hdr))
 
@@ -339,31 +391,33 @@ def main():
             print(
                 f"{r['track']:<20} | {r['algo']:<10} | {res_txt:<16} | "
                 f"{r['time_s']:5.2f}s | {r['avg_v']:5.2f} | {r['mean_cte_cm']:5.1f}cm | "
-                f"{r['max_cte_cm']:4.1f}cm | {r['diff_pct']:4.0f}% | {r['recover_pct']:4.0f}%"
+                f"{r['max_cte_cm']:4.1f}cm | {r['straight_cte_cm']:4.1f}cm | "
+                f"{r['max_in_cm']:4.1f}cm | {r['max_out_cm']:4.1f}cm"
             )
 
     report_path = os.path.join(SIM_DIR, "report.html")
     generate_html_report(pairs, report_path)
     print(f"\n[sim] Report saved to: {report_path}")
 
-    # Robustness sweep across camera pitch & diff slip uncertainty (sim-to-real test!)
+    # Robustness sweep across camera pitch, diff slip & low-grip tiles (sim-to-real test!)
     print("\n=== ROBUSTNESS SWEEP (final_task on photo_hairpin & closed_race_circuit) ===")
     photo_t = ALL_TRACKS[0]()
     circuit_t = ALL_TRACKS[4]()
     sweep_cases = (
-        (10.0, 0.60),
-        (13.0, 0.45),
-        (13.0, 0.60),
-        (13.0, 0.75),
-        (16.0, 0.60),
-        (20.0, 0.60),
+        (10.0, 0.60, 2.0),
+        (13.0, 0.45, 2.0),
+        (13.0, 0.60, 2.0),
+        (13.0, 0.75, 2.0),
+        (13.0, 0.60, 1.4),
+        (16.0, 0.60, 2.0),
+        (20.0, 0.60, 2.0),
     )
-    for pitch, diff_eff in sweep_cases:
-        r_p = run_episode("final_task", final_mod, photo_t, cam_pitch_deg=pitch, diff_yaw_eff=diff_eff)
-        r_c = run_episode("final_task", final_mod, circuit_t, cam_pitch_deg=pitch, diff_yaw_eff=diff_eff)
+    for pitch, diff_eff, grip in sweep_cases:
+        r_p = run_episode("final_task", final_mod, photo_t, cam_pitch_deg=pitch, diff_yaw_eff=diff_eff, max_lat_accel=grip)
+        r_c = run_episode("final_task", final_mod, circuit_t, cam_pitch_deg=pitch, diff_yaw_eff=diff_eff, max_lat_accel=grip)
         p_st = f"PASS {r_p['time_s']:.2f}s (max {r_p['max_cte_cm']:.1f}cm)" if r_p["finished"] else f"FAIL {r_p['fail_reason']}"
         c_st = f"PASS {r_c['time_s']:.2f}s (max {r_c['max_cte_cm']:.1f}cm)" if r_c["finished"] else f"FAIL {r_c['fail_reason']}"
-        print(f"pitch={pitch:4.1f}deg diff_eff={diff_eff:.2f} | photo_hairpin: {p_st:<28} | circuit: {c_st}")
+        print(f"pitch={pitch:4.1f}deg diff={diff_eff:.2f} grip={grip:.1f} | photo_hairpin: {p_st:<28} | circuit: {c_st}")
 
 
 if __name__ == "__main__":
