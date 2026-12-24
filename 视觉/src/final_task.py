@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""K210 Final Task (Fast K210 Edition): 高速内壁贴弯 + 轻量 Mini-SLAM + 纯文字零显存 LCD"""
+"""K210 Final Task (Fast K210 Edition): 短视距中心循迹 + 轻量 Mini-SLAM + 文字 LCD"""
 
 import math
 import time
@@ -22,12 +22,12 @@ SD_IMG_PERIOD_MS = 1500      # 正常巡线定时截图间隔 (ms)
 SD_IMG_MAX_COUNT = 45        # SD 卡单次运行最多保存 JPG 张数
 SD_IMG_QUALITY = 55          # SD 卡 JPEG 压缩质量（约 8~12KB/张，写卡快）
 
-# 摄像头几何（80° 近似竖直，前视 <= 70cm）
+# 板面与地面约 30°，光轴相对水平向下约 60°。高度以镜头中心为准。
 CAM_X_M = 0.145
 CAM_H_M = 0.145
-CAM_PITCH_DEG = 13.0
+CAM_PITCH_DEG = 60.0
 CAM_HFOV_DEG = 60.0
-MAX_LOOKAHEAD_M = 0.72
+MAX_LOOKAHEAD_M = 0.20       # H=14.5cm、HFOV=60° 时，顶行前视约 19.5cm
 TAPE_WIDTH_M = 0.020
 IMAGE_RIGHT_IS_CAR_RIGHT = True
 
@@ -39,53 +39,53 @@ MAX_STEER = 0.590
 SERVO_SLEW_RAD_S = 3.1416
 MOTOR_RAMP_MPS2 = 2.62
 
-# 速度与攻弯参数（实车安全调试版：最高 0.40 m/s + 提前预转切内弯）
-V_STRAIGHT_MAX = 0.40
-V_CORNER_MIN = 0.24
-A_LAT_MAX = 0.82
+# P60-R1：短视距标定。正常巡线的速度限制独立于下位机的协议上限。
+V_STRAIGHT_MAX = 0.36
+V_CORNER_MIN = 0.21
+A_LAT_MAX = 0.55
 A_BRAKE_PLAN = 1.40
 START_LOCK_FRAMES = 2
 
-# 横向控制（远距弯道预瞄前馈 + 内弯切线 + Pure Pursuit + 弯道柔化 Stanley）
-FF_LAG_S = 0.36
-K_FF = 1.35
-FF_PREVIEW_D = 0.52          # 提前 52cm 看到急弯就开始预转入弯
-FF_PREVIEW_W = 0.65          # 远距峰值曲率预转权重
-K_PP = 0.56
-K_ST_PSI = 0.92
-K_ST_Y = 3.80                # 直道保持紧跟中心线
-ST_Y_CURVE_MIN = 0.42        # 入弯后 Stanley 横向拉回系数最低柔化到 42%，绝不对抗切内弯
+# 峰值曲率只作辅助，近端航向和横向误差用于保持中心。
+FF_LAG_S = 0.20
+K_FF = 0.45
+FF_PREVIEW_D = 0.22          # 地图弧长上的前馈衰减截止距离
+FF_PREVIEW_W = 0.65
+K_PP = 0.40
+K_ST_PSI = 1.08
+K_ST_Y = 6.0
+ST_Y_CURVE_MIN = 0.75
 ST_V_SOFT = 0.18
 K_D_PSI = 0.032
-LD_MIN_M = 0.16              # 弯道保留 >=16cm 前瞻弦长，自然切弯内侧
-LD_MAX_M = 0.34
-LD_BASE_M = 0.14
-LD_KV = 0.28
-LD_KK = 0.012
+LD_MIN_M = 0.10
+LD_MAX_M = 0.18
+LD_BASE_M = 0.075
+LD_KV = 0.22
+LD_KK = 0.008
 MAX_STEER_STEP = 0.32
 
-# 内弯切线（直道 0 偏移，入弯提前向弯道内侧切入 <= 4.8cm）
+# 保留原有切弯接口，短视距下不主动向弯内偏移。
 APEX_K_DEADBAND = 0.65
-APEX_BIAS_PER_K = 0.013
-APEX_BIAS_MAX_M = 0.048
-APEX_PREVIEW_D = 0.50
+APEX_BIAS_PER_K = 0.0
+APEX_BIAS_MAX_M = 0.015
+APEX_PREVIEW_D = 0.20
 
-# 差速辅助 + 短时盲推 + 消失方向直接持续回旋找线
-ENABLE_PROACTIVE_DIFF = True
+# 近端曲率易受侧边点影响，循迹时不主动差速，丢线回旋仍启用。
+ENABLE_PROACTIVE_DIFF = False
 DIFF_ENTER_KAPPA = 6.80
 DIFF_ENTER_PSI_WITH_K = 0.50
 DIFF_ENTER_PSI_HARD = 1.15
 DIFF_EXIT_PSI = 0.34
 DIFF_EXIT_KAPPA = 4.40
 DIFF_MAX_INSIDE_M = 0.060
-DIFF_ASSIST_SPEED = 0.26
+DIFF_ASSIST_SPEED = 0.19
 DIFF_YAW_EFF = 0.60
 DIFF_FWD_CREEP = 0.08
 
-BLIND_MAP_CURVE_MS = 220     # 弯道盲推严格限死 <=220ms（约 6cm），绝不靠漂移 SLAM 盲目冲出去！
-BLIND_MAP_STRAIGHT_MS = 100
+BLIND_MAP_CURVE_MS = 120
+BLIND_MAP_STRAIGHT_MS = 80
 ARC_CONT_SPEED = 0.26        # 兼容 meta.txt 日志字段
-RECOVER_DIFF_SPEED = 0.26
+RECOVER_DIFF_SPEED = 0.19
 RECOVER_SWEEP_PRIMARY_DEG = 195.0   # 丢线后直接朝黑线消失方向持续原地差速回旋最多 195°
 RECOVER_SWEEP_REVERSE_DEG = 300.0   # 若主方向未找回则反向大回旋 300°
 RECOVER_TIMEOUT_MS = 5500
@@ -166,8 +166,15 @@ class CameraGeometry:
         self.inv_fy = 1.0 / self.fy
         self.max_lookahead_m = float(max_lookahead_m)
         self.tape_width_m = float(tape_width_m)
-        pb = self.pixel_to_ground(self.cx, IMG_H - 4)
-        self.min_ground_x = pb[0] if pb is not None else (self.cam_x + 0.18)
+        # 大俯角下底行可能落在 2cm 投影截止线内。从近端扫描带中心向上找有效点。
+        self.near_row = IMG_H - 12
+        pb = self.pixel_to_ground(self.cx, self.near_row)
+        while pb is None and self.near_row > 12:
+            self.near_row -= 2
+            pb = self.pixel_to_ground(self.cx, self.near_row)
+        if pb is None:
+            raise ValueError("No visible ground in camera calibration")
+        self.min_ground_x = pb[0]
         self.h_bands, self.v_bands, self.ground_top_y = self._build_scan_bands()
 
     def pixel_to_ground(self, u, v):
@@ -202,20 +209,22 @@ class CameraGeometry:
 
     def _build_scan_bands(self):
         d_near = max(0.05, self.min_ground_x - self.cam_x + 0.015)
-        d_far = max(d_near + 0.20, self.max_lookahead_m)
+        d_far = max(d_near + 0.02, self.max_lookahead_m)
         ycs = []
-        for i in range(9):
-            f = i / 8.0
-            p = self.ground_to_pixel(self.cam_x + d_near + (d_far - d_near) * (0.35 * f + 0.65 * f * f), 0.0)
-            if p is not None:
-                yc = int(round(p[1]))
-                if 10 <= yc <= IMG_H - 9 and ((not ycs) or abs(yc - ycs[-1]) >= 8):
-                    ycs.append(yc)
+        if d_far - d_near >= 0.20:
+            for i in range(9):
+                f = i / 8.0
+                p = self.ground_to_pixel(self.cam_x + d_near + (d_far - d_near) * (0.35 * f + 0.65 * f * f), 0.0)
+                if p is not None:
+                    yc = int(round(p[1]))
+                    if 10 <= yc <= IMG_H - 9 and ((not ycs) or abs(yc - ycs[-1]) >= 8):
+                        ycs.append(yc)
         if len(ycs) < 6:
             pt = self.ground_to_pixel(self.cam_x + d_far, 0.0)
             yt = max(12, int(round(pt[1]))) if pt is not None else 40
-            ycs = [int(round((IMG_H - 12) - ((IMG_H - 12) - yt) * i / 7.0)) for i in range(8)]
-        # 若实车摄像头俯角略大于标定值（例如 16~20°），补充 1 条更高前视带防远弯漏扫
+            # 短视距下按像素等距覆盖近端，避免扫描带挤在画面上半部。
+            ycs = [int(round(self.near_row - (self.near_row - yt) * i / 7.0)) for i in range(8)]
+        # 若使用较小俯角且画面上方有空间，补充 1 条更高前视带防远弯漏扫
         top_yc = min(ycs)
         if top_yc > 94:
             extra_y = max(76, top_yc - 16)
@@ -861,7 +870,7 @@ class LocalTrackSLAM:
         kla = 0.50 * sv(ks, cum, ts, sla) + 0.50 * k_ff
         if abs(k_prev) > abs(kla):
             kla = 0.40 * kla + 0.60 * k_prev
-        if abs(kla) > APEX_K_DEADBAND:
+        if APEX_BIAS_PER_K and abs(kla) > APEX_K_DEADBAND:
             fd = clamp(1.0 - max(0.0, abs(e_y) - 0.065) / 0.055, 0.0, 1.0)
             bla = (1.0 if kla > 0.0 else -1.0) * clamp((abs(kla) - APEX_K_DEADBAND) * APEX_BIAS_PER_K, 0.0, APEX_BIAS_MAX_M) * fd
             lxb, lyb = self._sxy(pts, cum, ts, sla - 0.04)
@@ -971,7 +980,7 @@ class ApexRaceController:
         return clamp(min(V_STRAIGHT_MAX, v_now, vb, ve), V_CORNER_MIN, V_STRAIGHT_MAX)
 
     def _compute_lateral_steer(self, q, dt_s):
-        # 远距弯道预瞄：在车头真正到弯心之前提前起转切向弯道内侧
+        # 利用前方局部地图中的曲率峰值补偿转向滞后。
         pw = clamp((FF_PREVIEW_D - q.d_peak) / 0.32, 0.0, 1.0)
         k_prev = q.kappa_peak_signed * pw
         k_ff_eff = q.kappa_ff
@@ -984,10 +993,10 @@ class ApexRaceController:
         if abs(k_prev) > abs(ke):
             ke = 0.40 * ke + 0.60 * k_prev
         ab = 0.0
-        if abs(ke) > APEX_K_DEADBAND:
+        if APEX_BIAS_PER_K and abs(ke) > APEX_K_DEADBAND:
             fd = clamp(1.0 - max(0.0, abs(q.e_y) - 0.065) / 0.055, 0.0, 1.0)
             ab = (1.0 if ke > 0.0 else -1.0) * clamp((abs(ke) - APEX_K_DEADBAND) * APEX_BIAS_PER_K, 0.0, APEX_BIAS_MAX_M) * fd
-        # 直道保持紧跟中心，入弯后柔化 Stanley 横向拉回，不与内弯切线对抗
+        # 入弯适度减小横向拉回，避免与前馈对抗。
         k_st_y_eff = K_ST_Y * clamp(1.0 - max(0.0, abs(ke) - 0.80) * 0.16, ST_Y_CURVE_MIN, 1.0)
         dst = K_ST_PSI * q.e_psi + math.atan((k_st_y_eff * (q.e_y + ab)) / (max(0.10, self.slam.est_speed) + ST_V_SOFT))
         if self.prev_e_psi is not None and 0.005 < dt_s < 0.25:
@@ -1080,8 +1089,10 @@ class ApexRaceController:
             if self._check_diff(q, dth, vframe.obs_pts):
                 self.status = "DIFF_L" if self.diff_dir > 0 else "DIFF_R"
                 return self.send(diff_command(self.diff_dir, DIFF_ASSIST_SPEED))
-            q = self.slam.query(self.slam.est_speed)
-            self.last_query = q
+            # 仅主动差速退出时可能重建地图。正常循迹复用本帧查询。
+            if ENABLE_PROACTIVE_DIFF:
+                q = self.slam.query(self.slam.est_speed)
+                self.last_query = q
             self.status = "RACE"
             return self.send(MotionCommand(self._compute_race_speed(q), self._compute_lateral_steer(q, dt_s), 0))
 
@@ -1310,6 +1321,8 @@ class SDCardFlightLogger:
                 CAM_X_M, CAM_H_M, CAM_PITCH_DEG, CAM_HFOV_DEG, MAX_LOOKAHEAD_M))
             f.write("V_MAX=%.2f V_MIN=%.2f A_LAT=%.2f A_BRK=%.2f BLIND=%dms DRY=%s\n" % (
                 V_STRAIGHT_MAX, V_CORNER_MIN, A_LAT_MAX, A_BRAKE_PLAN, BLIND_MAP_CURVE_MS, str(DRY_RUN_NO_CHASSIS)))
+            f.write("PROFILE=P60-R1 K_FF=%.2f K_PP=%.2f K_PSI=%.2f K_Y=%.2f LD=%.2f..%.2f DIFF=%s REC=%.2f\n" % (
+                K_FF, K_PP, K_ST_PSI, K_ST_Y, LD_MIN_M, LD_MAX_M, str(ENABLE_PROACTIVE_DIFF), RECOVER_DIFF_SPEED))
             f.write("MIN_GX=%.3f TOP_Y=%d MEM_KB=%d\n" % (geom.min_ground_x, geom.ground_top_y, free_kb))
             f.write("H_BANDS=%r\n" % (geom.h_bands,))
             f.write("V_BANDS=%r\n" % (geom.v_bands,))
@@ -1542,7 +1555,7 @@ def main():
         if sd_log is not None:
             sd_log.write_meta(geom, fkb)
         sd_tag = sd_log.run_tag if (sd_log is not None and sd_log.active) else "OFF"
-        print("# FINAL_READY VMAX=%.2f BANDS=%d MEM=%dKB SD=%s DRY=%s" % (
+        print("# FINAL_READY P60-R1 VMAX=%.2f BANDS=%d MEM=%dKB SD=%s DRY=%s" % (
             V_STRAIGHT_MAX, len(geom.h_bands), fkb, sd_tag, str(DRY_RUN_NO_CHASSIS)))
 
         while True:

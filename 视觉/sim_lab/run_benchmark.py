@@ -2,7 +2,7 @@
 """Headless benchmark, A/B comparison (task3 vs final_task), robustness sweep, and SVG report.
 
 Runs BOTH the actual `src/task3_vision_nav.py` and `src/final_task.py` inside the
-high-fidelity STM32 Ackermann/Diff + 3D upright-camera simulator across all 6 tracks.
+high-fidelity STM32 Ackermann/Diff + 3D pitched-camera simulator across all 6 tracks.
 """
 
 import importlib.util
@@ -111,7 +111,7 @@ def run_episode(
     algo_name,
     mod,
     track,
-    cam_pitch_deg=13.0,
+    cam_pitch_deg=None,
     cam_h_m=0.145,
     diff_yaw_eff=0.60,
     max_lat_accel=2.0,
@@ -123,7 +123,9 @@ def run_episode(
     force_hairpin_overshoot=False,
     overrides=None,
 ):
-    """Run one full rollout and collect quantitative metrics + trajectory trace."""
+    """Physical pitch can differ from calibration. Delay is extra to the two chassis queue frames."""
+    if cam_pitch_deg is None:
+        cam_pitch_deg = getattr(mod, "CAM_PITCH_DEG", 60.0)
     SIM_CLOCK.now_ms = 0
     dt_s = 1.0 / fps
     dt_ms = int(round(dt_s * 1000.0))
@@ -139,9 +141,13 @@ def run_episode(
 
     if algo_name == "final_task":
         if overrides:
+            # Keep parameter sweeps independent even when a candidate sets fewer fields.
+            mod = load_module(mod.__name__, mod.__file__)
             for k, v in overrides.items():
                 setattr(mod, k, v)
-        geom = mod.CameraGeometry()
+        # Constructor defaults are bound on import. Apply calibration overrides explicitly.
+        geom = mod.CameraGeometry(mod.CAM_X_M, mod.CAM_H_M, mod.CAM_PITCH_DEG,
+                                  mod.CAM_HFOV_DEG, mod.MAX_LOOKAHEAD_M, mod.TAPE_WIDTH_M)
         vision = mod.CurveVisionEngine(geom)
         ctrl = mod.ApexRaceController(port=None, dry_run=True)
     else:
@@ -159,7 +165,7 @@ def run_episode(
     start_idx = prog_idx
     total_prog = 0
     max_steps = int(max_time_s * fps)
-    # Finish open track when front axle is within 18cm of end (camera blind zone)
+    # Open tracks use a roughly 24 cm finish tolerance (1 cm samples).
     target_prog = n_pts if closed else max(20, n_pts - 24 - start_idx)
     disturbed = False
     is_offtrack_test = (track["name"] == "offtrack_recovery")
@@ -231,7 +237,7 @@ def run_episode(
         else:
             # Open track: honest net progress from start_idx
             total_prog = max(total_prog, prog_idx - start_idx)
-            # Also mark finished if car physically reached within 22cm of the track endpoint after passing halfway
+            # Also mark finished if car physically reached within 24cm of the track endpoint after passing halfway
             if total_prog > target_prog * 0.55 and math.hypot(fx - pts[-1][0], fy - pts[-1][1]) < 0.24:
                 total_prog = target_prog
 
@@ -283,6 +289,7 @@ def run_episode(
     mean_st_cm, max_in_cm, max_out_cm = _compute_signed_breakdown(traj, pts, closed)
     return {
         "algo": algo_name,
+        "pitch": cam_pitch_deg,
         "track": track["name"],
         "finished": finished,
         "completion_pct": completion,
@@ -378,10 +385,10 @@ def generate_html_report(results_pairs, out_path):
   .stats {{ font-family:Consolas,monospace; font-size:12.5px; line-height:1.5; margin-bottom:10px; }}
 </style></head>
 <body>
-  <h2>K210 Final Task (Sparse IPM + Mini-SLAM + Active Diff) vs Task3 仿真对比</h2>
+  <h2>K210 Final Task vs Task3 仿真对比 · 光轴下俯 {results_pairs[0][1]["pitch"]:g}°</h2>
   <div class="legend">
     灰色粗线 = 真实黑胶带赛道 &nbsp;|&nbsp; <span style="color:#ef5350">红色虚线 = task3 轨迹</span> &nbsp;|&nbsp;
-    <span style="color:#00e5ff">青色实线 = final_task 轨迹</span> &nbsp;|&nbsp; <span style="color:#ff9800">橙点 = 主动差速过弯</span> &nbsp;|&nbsp;
+    <span style="color:#00e5ff">青色实线 = final_task 轨迹</span> &nbsp;|&nbsp; <span style="color:#ff9800">橙点 = 差速指令（包括回旋找线）</span> &nbsp;|&nbsp;
     <span style="color:#fbc02d">黄圈 = 瓷砖强反光区</span>
   </div>
   <div class="grid">{''.join(cards)}</div>
@@ -394,7 +401,8 @@ def main():
     task3_mod = load_module("task3_vision_nav", os.path.join(SRC_DIR, "task3_vision_nav.py"))
     final_mod = load_module("final_task", os.path.join(SRC_DIR, "final_task.py"))
 
-    print("=== A/B BENCHMARK: task3_vision_nav vs final_task (pitch=13deg, H=0.145m, 60cm tiles + glare) ===")
+    pitch0 = final_mod.CAM_PITCH_DEG
+    print(f"=== A/B BENCHMARK: task3_vision_nav vs final_task (pitch={pitch0:g}deg, H=0.145m, 60cm tiles + glare) ===")
     hdr = f"{'Track':<20} | {'Algo':<10} | {'Result':<16} | {'Time':>6} | {'AvgV':>5} | {'MeanCTE':>7} | {'MaxCTE':>6} | {'StrCTE':>6} | {'InMax':>6} | {'OutMax':>6}"
     print(hdr)
     print("-" * len(hdr))
@@ -402,8 +410,8 @@ def main():
     pairs = []
     for builder in ALL_TRACKS:
         track = builder()
-        r3 = run_episode("task3", task3_mod, track, cam_pitch_deg=13.0, cam_h_m=0.145)
-        rf = run_episode("final_task", final_mod, track, cam_pitch_deg=13.0, cam_h_m=0.145)
+        r3 = run_episode("task3", task3_mod, track, cam_pitch_deg=pitch0, cam_h_m=0.145)
+        rf = run_episode("final_task", final_mod, track, cam_pitch_deg=pitch0, cam_h_m=0.145)
         pairs.append((r3, rf))
         for r in (r3, rf):
             res_txt = "PASS" if r["finished"] else r["fail_reason"]
@@ -423,13 +431,13 @@ def main():
     photo_t = ALL_TRACKS[0]()
     circuit_t = ALL_TRACKS[4]()
     sweep_cases = (
-        (10.0, 0.60, 2.0),
-        (13.0, 0.45, 2.0),
-        (13.0, 0.60, 2.0),
-        (13.0, 0.75, 2.0),
-        (13.0, 0.60, 1.4),
-        (16.0, 0.60, 2.0),
-        (20.0, 0.60, 2.0),
+        (pitch0 - 5, 0.60, 2.0),
+        (pitch0, 0.45, 2.0),
+        (pitch0, 0.60, 2.0),
+        (pitch0, 0.75, 2.0),
+        (pitch0, 0.60, 1.4),
+        (pitch0 + 3, 0.60, 2.0),
+        (pitch0 + 5, 0.60, 2.0),
     )
     for pitch, diff_eff, grip in sweep_cases:
         r_p = run_episode("final_task", final_mod, photo_t, cam_pitch_deg=pitch, diff_yaw_eff=diff_eff, max_lat_accel=grip)
@@ -441,11 +449,11 @@ def main():
     # Real-car stress tests: low FPS + latency + forced hairpin overshoot recovery!
     print("\n=== REAL-CAR STRESS TESTS (low FPS + latency + hairpin overshoot recovery) ===")
     stress_cases = (
-        ("15fps + 1f lag", photo_t, dict(fps=15.0, cmd_delay_frames=1, cam_pitch_deg=15.0)),
-        ("15fps + 2f lag", photo_t, dict(fps=15.0, cmd_delay_frames=2, cam_pitch_deg=15.0)),
-        ("15fps + 2f lag (circuit)", circuit_t, dict(fps=15.0, cmd_delay_frames=2, cam_pitch_deg=15.0, max_time_s=24.0)),
+        ("15fps + 1f extra lag", photo_t, dict(fps=15.0, cmd_delay_frames=1, cam_pitch_deg=pitch0)),
+        ("15fps + 2f extra lag", photo_t, dict(fps=15.0, cmd_delay_frames=2, cam_pitch_deg=pitch0)),
+        ("15fps + 2f extra lag (circuit)", circuit_t, dict(fps=15.0, cmd_delay_frames=2, cam_pitch_deg=pitch0, max_time_s=24.0)),
         ("hairpin_overshoot_rec", photo_t, dict(fps=20.0, cmd_delay_frames=1, force_hairpin_overshoot=True, max_time_s=22.0)),
-        ("pitch20 + 15fps + 1f", photo_t, dict(fps=15.0, cmd_delay_frames=1, cam_pitch_deg=20.0)),
+        ("pitch+5 + 15fps + 1f", photo_t, dict(fps=15.0, cmd_delay_frames=1, cam_pitch_deg=pitch0 + 5)),
     )
     for label, trk, kw in stress_cases:
         rs = run_episode("final_task", final_mod, trk, **kw)

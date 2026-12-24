@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""High-fidelity STM32 Ackermann/Diff vehicle physics + 3D upright camera renderer.
+"""High-fidelity STM32 Ackermann/Diff vehicle physics + 3D pitched camera renderer.
 
 Exact mechanical constants extracted from STM32 firmware:
   - chassis.h: L = 0.144 m, B = 0.124 m, max_steer = 34 deg, servo_slew = 180 deg/s
@@ -22,7 +22,7 @@ MOTOR_RAMP_MPS2 = 600.0 * WHEEL_PERIMETER_M / 60.0  # 2.623 m/s^2
 
 
 class CameraModel:
-    """3D pinhole camera mounted upright (~80 deg board -> 10-18 deg optical pitch down)."""
+    """3D pinhole camera with optical pitch measured downward from horizontal."""
 
     def __init__(
         self,
@@ -30,7 +30,7 @@ class CameraModel:
         height=240,
         cam_x_m=0.145,
         cam_h_m=0.145,
-        pitch_deg=13.0,
+        pitch_deg=60.0,
         hfov_deg=60.0,
         max_range_m=0.72,
         tape_width_m=0.020,
@@ -69,7 +69,7 @@ class CameraModel:
         return (u, v, zc)
 
     def render(self, car_x, car_y, car_th, track_pts, closed=False, glare_spots=(), enable_tiles=True):
-        """Render a realistic 320x240 LAB-L image as seen by the upright K210 camera."""
+        """Render a realistic 320x240 LAB-L image as seen by the K210 camera."""
         img = MockImage(self.w, self.h, fill_l=72)
         buf = img.buf
         W, H = self.w, self.h

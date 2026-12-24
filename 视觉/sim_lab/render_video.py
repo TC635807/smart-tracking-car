@@ -270,7 +270,7 @@ def draw_bar(dr, x, y, w, h, frac, col, label, val_txt, signed=False, val_w=175)
 
 
 def render_scenario(proc, final_mod, title_cn, track, fps=25.0, cmd_delay_frames=0,
-                    cam_pitch_deg=13.0, force_hairpin_overshoot=False, max_time_s=18.0):
+                    cam_pitch_deg=None, force_hairpin_overshoot=False, max_time_s=18.0):
     SIM_CLOCK.now_ms = 0
     dt_s = 1.0 / fps
     dt_ms = int(round(dt_s * 1000.0))
@@ -281,6 +281,8 @@ def render_scenario(proc, final_mod, title_cn, track, fps=25.0, cmd_delay_frames
     sx, sy, sth = track["start_pose"]
     glare = track["glare_spots"]
 
+    if cam_pitch_deg is None:
+        cam_pitch_deg = final_mod.CAM_PITCH_DEG
     cam = CameraModel(cam_x_m=0.145, cam_h_m=0.145, pitch_deg=cam_pitch_deg)
     veh = AckermannVehicle(x=sx, y=sy, theta=sth, diff_yaw_eff=0.60, max_lat_accel=2.0)
     geom = final_mod.CameraGeometry()
@@ -367,7 +369,7 @@ def render_scenario(proc, final_mod, title_cn, track, fps=25.0, cmd_delay_frames
 
         # Right panel: live K210 synthetic camera + HUD gauges
         dr.rectangle([RIGHT_X + 6, HDR_H + 8, W_OUT - 10, H_OUT - 10], fill=(18, 22, 30), outline=(44, 52, 66), width=1)
-        dr.text((RIGHT_X + 18, HDR_H + 14), "K210 实时合成视角 (320x240, 80°近竖直透视 + 扫描带/SLAM反投影)", fill=(155, 175, 200), font=FONT_SUB)
+        dr.text((RIGHT_X + 18, HDR_H + 14), f"K210 合成视角 (320x240, 下俯 {cam_pitch_deg:g}° + 扫描带/SLAM反投影)", fill=(155, 175, 200), font=FONT_SUB)
         cam_pil = render_camera_rgb(mock_img, geom, vf, ctrl)
         canvas.paste(cam_pil, (RIGHT_X + 20, HDR_H + 40))
         dr.rectangle([RIGHT_X + 20, HDR_H + 40, RIGHT_X + 580, HDR_H + 460], outline=(65, 80, 105), width=1)
@@ -430,8 +432,8 @@ def main():
     ]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
-        render_scenario(proc, final_mod, "场景1: 实拍急发卡弯 (photo_hairpin) — 切内弯过弯", ALL_TRACKS[0](), fps=25.0)
-        render_scenario(proc, final_mod, "场景2: 综合闭环赛道 (closed_race_circuit) — 仅0.8cm外偏", ALL_TRACKS[4](), fps=25.0)
+        render_scenario(proc, final_mod, "场景1: 实拍急发卡弯 (photo_hairpin)", ALL_TRACKS[0](), fps=25.0)
+        render_scenario(proc, final_mod, "场景2: 综合闭环赛道 (closed_race_circuit)", ALL_TRACKS[4](), fps=25.0)
         render_scenario(proc, final_mod, "场景3: 急弯冲出故障注入 (20FPS+延迟) — 消失方向直接回旋", ALL_TRACKS[0](),
                         fps=20.0, cmd_delay_frames=1, force_hairpin_overshoot=True, max_time_s=20.0)
     finally:
