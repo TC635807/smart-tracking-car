@@ -119,6 +119,8 @@ def run_episode(
     max_time_s=18.0,
     enable_glare=True,
     enable_tiles=True,
+    cmd_delay_frames=0,
+    force_hairpin_overshoot=False,
     overrides=None,
 ):
     """Run one full rollout and collect quantitative metrics + trajectory trace."""
@@ -169,6 +171,7 @@ def run_episode(
         target_prog = max(20, n_pts - 24 - start_idx)
 
     traj = []
+    cmd_queue = []
     max_cte = 0.0
     cte_sum = 0.0
     offtrack_frames = 0
@@ -178,6 +181,7 @@ def run_episode(
     finish_time_s = max_time_s
     fail_reason = ""
     speed_sum = 0.0
+    overshoot_injected = False
 
     for step in range(max_steps):
         now_ms = SIM_CLOCK.now_ms
@@ -196,12 +200,27 @@ def run_episode(
             k_now = 0.0
             map_snap = None
 
-        veh.step(cmd.speed, cmd.steer, cmd.mode, dt_total=dt_s, substeps=4)
+        if cmd_delay_frames > 0:
+            cmd_queue.append(cmd)
+            if len(cmd_queue) > cmd_delay_frames:
+                exec_cmd = cmd_queue.pop(0)
+            else:
+                exec_cmd = cmd_queue[0]
+        else:
+            exec_cmd = cmd
+
+        veh.step(exec_cmd.speed, exec_cmd.steer, exec_cmd.mode, dt_total=dt_s, substeps=4)
         if is_offtrack_test and (not disturbed) and step == int(0.75 * fps):
             # Forced mid-run off-track kick: 13cm sideways + 42 deg heading error!
             veh.y -= 0.13
             veh.theta -= math.radians(42.0)
             disturbed = True
+        if force_hairpin_overshoot and (not overshoot_injected) and prog_idx >= 120:
+            # Simulate real-car hairpin overshoot: push car 16cm straight past bend apex with bad heading!
+            veh.x += 0.16 * math.cos(veh.theta)
+            veh.y += 0.16 * math.sin(veh.theta)
+            veh.theta -= math.radians(28.0)
+            overshoot_injected = True
         SIM_CLOCK.advance(dt_ms)
 
         fx, fy = veh.front_axle_xy()
@@ -418,6 +437,21 @@ def main():
         p_st = f"PASS {r_p['time_s']:.2f}s (max {r_p['max_cte_cm']:.1f}cm)" if r_p["finished"] else f"FAIL {r_p['fail_reason']}"
         c_st = f"PASS {r_c['time_s']:.2f}s (max {r_c['max_cte_cm']:.1f}cm)" if r_c["finished"] else f"FAIL {r_c['fail_reason']}"
         print(f"pitch={pitch:4.1f}deg diff={diff_eff:.2f} grip={grip:.1f} | photo_hairpin: {p_st:<28} | circuit: {c_st}")
+
+    # Real-car stress tests: low FPS + latency + forced hairpin overshoot recovery!
+    print("\n=== REAL-CAR STRESS TESTS (low FPS + latency + hairpin overshoot recovery) ===")
+    stress_cases = (
+        ("15fps + 1f lag", photo_t, dict(fps=15.0, cmd_delay_frames=1, cam_pitch_deg=15.0)),
+        ("15fps + 2f lag", photo_t, dict(fps=15.0, cmd_delay_frames=2, cam_pitch_deg=15.0)),
+        ("15fps + 2f lag (circuit)", circuit_t, dict(fps=15.0, cmd_delay_frames=2, cam_pitch_deg=15.0, max_time_s=24.0)),
+        ("hairpin_overshoot_rec", photo_t, dict(fps=20.0, cmd_delay_frames=1, force_hairpin_overshoot=True, max_time_s=22.0)),
+        ("pitch20 + 15fps + 1f", photo_t, dict(fps=15.0, cmd_delay_frames=1, cam_pitch_deg=20.0)),
+    )
+    for label, trk, kw in stress_cases:
+        rs = run_episode("final_task", final_mod, trk, **kw)
+        st = (f"PASS {rs['time_s']:.2f}s (in={rs['max_in_cm']:.1f}cm out={rs['max_out_cm']:.1f}cm rec={rs['recover_pct']:.0f}%)"
+              if rs["finished"] else f"FAIL {rs['fail_reason']} (comp={rs['completion_pct']:.0f}%)")
+        print(f"{label:<26} | {st}")
 
 
 if __name__ == "__main__":
