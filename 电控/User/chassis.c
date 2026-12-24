@@ -10,7 +10,7 @@ static float s_ramp_output[2];
 static float s_duty_history[2][TASK2_FILTER_SIZE];
 static float s_servo_angle_deg;
 
-/* 平滑限幅下发舵机角度：严格限制在 ±CHASSIS_MAX_STEER_DEG (25°) 内并限制角速度防打齿 */
+/* 平滑限幅下发舵机角度：严格限制在 ±CHASSIS_MAX_STEER_DEG (34°) 内并限制角速度防打齿 */
 static void chassis_apply_servo_smooth(float steer_rad)
 {
 	float target_deg = steer_rad * (180.0f / CHASSIS_PI) * CHASSIS_STEER_TO_SERVO;
@@ -152,14 +152,14 @@ void Chassis_InverseKinematics(void)
 		}
 		else if (chassis.camera_mode == (uint8_t)CAMERA_MODE_RIGHT)
 		{
-			/* 右急转：前轮右转限幅在 -30° 内，左后轮 +vx、右后轮 -vx */
+			/* 右急转：前轮右转限幅在 -34° 内，左后轮 +vx、右后轮 -vx */
 			steer_rad = -CHASSIS_MAX_STEER_RAD;
 			v_left    =  v_mps;
 			v_right   = -v_mps;
 		}
 		else if (chassis.camera_mode == (uint8_t)CAMERA_MODE_LEFT)
 		{
-			/* 左急转：前轮左转限幅在 +30° 内，左后轮 -vx、右后轮 +vx */
+			/* 左急转：前轮左转限幅在 +34° 内，左后轮 -vx、右后轮 +vx */
 			steer_rad = +CHASSIS_MAX_STEER_RAD;
 			v_left    = -v_mps;
 			v_right   =  v_mps;

@@ -36,12 +36,12 @@ void Motor_Control(void);
 #define CHASSIS_PI                 3.14159265f
 #define CHASSIS_WHEELBASE_M        0.144f    /* 轴距 L：前轴中心到后轴中心，单位 m */
 #define CHASSIS_TRACK_M            0.124f    /* 轮距 B：左右后轮中心距，单位 m */
-#define CHASSIS_MAX_STEER_DEG      30.0f     /* 舵机/前轮单边最大转角（度），严格保护防打齿 */
+#define CHASSIS_MAX_STEER_DEG      34.0f     /* 舵机/前轮单边最大转角（度），兼顾大弯半径与轮胎不蹭车体 */
 #define CHASSIS_MAX_STEER_RAD      (CHASSIS_MAX_STEER_DEG * CHASSIS_PI / 180.0f)
 #define CHASSIS_MIN_TURN_RADIUS_M  0.35f     /* 最小转弯半径，防止差速比过大导致打滑 */
 #define CHASSIS_EPS                1.0e-4f   /* 零速 / 零转角判断阈值 */
-#define CHASSIS_STEER_TO_SERVO     1.0f      /* 前轮转角 -> 舵机角度的比例（1:1，确保 ≤ ±30°） */
-#define CHASSIS_SERVO_SLEW_DEG_S   140.0f    /* 舵机最大角速度（°/s），平滑过渡防打齿 */
+#define CHASSIS_STEER_TO_SERVO     1.0f      /* 前轮转角 -> 舵机角度的比例（1:1，确保 ≤ ±34°） */
+#define CHASSIS_SERVO_SLEW_DEG_S   180.0f    /* 舵机最大角速度（°/s），兼顾大弯响应与防打齿 */
 
 typedef enum
 {

@@ -27,19 +27,54 @@ import time
 # False = 实车联调模式（通过 IO6/UART2_TX 发送 11 字节协议帧给 STM32）
 DRY_RUN_NO_CHASSIS = False
 
-# 活动 2：PID 整定参数（已按本车 ±30° 1:1 舵机连杆与 0.45/0.06/0.03 轮速环标定）
-LINE_KP = 0.0105
+# ==================== 活动 2：巡线 PID 整定参数 ====================
+# 已按本车 ±34° 1:1 舵机连杆与 0.45/0.06/0.03 轮速环标定
+# 适当提高 Kp/Kd：在远端 ROI 刚看到弯道时即提前打足转角，防止大弯转角不够冲出外侧
+LINE_KP = 0.0165
 LINE_KI = 0.0
-LINE_KD = 0.00045
-DRIVE_SPEED = 0.22          # 直道巡线目标速度 (m/s)
-AUTO_CURVE_SLOWDOWN = True  # 弯道自适应减速：大幅提高急弯循迹成功率
-CURVE_MIN_SPEED = 0.13      # 弯道最低减速目标 (m/s)
+LINE_KD = 0.0012
+DRIVE_SPEED = 0.22          # 正常巡线目标速度 (m/s)；活动 3 对比时保持恒定
+AUTO_CURVE_SLOWDOWN = False # False=严格恒速巡线（推荐！活动 3 远近对比效果更明显且符合同速要求）
+                            # True=弯道自动减速（注意：仅用于综合跑图，NEAR 模式下不会偷看远端）
+CURVE_MIN_SPEED = 0.13      # AUTO_CURVE_SLOWDOWN=True 时的弯道最低速 (m/s)
 START_LOCK_FRAMES = 3       # 静止起步前需连续稳定识别到黑线的帧数（防单帧噪点误动）
-LOOK_POINT = "FAR"          # "FAR" 取有效主 ROI 最远点；"NEAR" 取最近点
 
-# 活动 4：回线策略参数
-RECOVER_HOLD_MS = 200       # 丢线初期平滑减速+大舵角过渡时长 (ms)
-RECOVER_TURN_MS = 1600      # 沿原方向差速急转寻线截止时间 (ms)
+# ==================== 活动 3：远近 ROI 与预瞄对比参数 ====================
+# 1) 预瞄选点模式 LOOK_POINT（支持以下写法）：
+#    "FAR"  -> 从已启用的有效 ROI 中选【最远】点（提前入弯、切弯内侧、过弯平滑）
+#    "NEAR" -> 从已启用的有效 ROI 中选【最近】点（延迟入弯、弯道外漂、出弯易摆动）
+#    0 / 1 / 2 / 3（或 "ROI0"~"ROI3"）-> 手动锁定单个固定距离档位（0最远 -> 3最近）
+LOOK_POINT = "FAR"
+
+# 2) ROI 远近跨度模式 ROI_SPAN_MODE：
+#    "WIDE"     -> 宽跨度模式（推荐活动 3 对比！最远拉至 y=32、最近拉至 y=198，提前入弯且 FAR/NEAR 差异显著）
+#    "STANDARD" -> 官方默认 4 个 ROI（y=55, 100, 145, 190）
+#    "CUSTOM"   -> 使用下方 CUSTOM_ROIS 手动自定义的任意坐标
+ROI_SPAN_MODE = "WIDE"
+
+# 3) 启用的主 ROI 编号（0=最远, 1=中远, 2=中近, 3=最近；默认全开，与任务三评分标准一致）
+#    手动局部对比示例：只用远端=(0, 1)；只用近端=(2, 3)；单远=(0,)；单近=(3,)
+ACTIVE_ROIS = (0, 1, 2, 3)
+
+# 4) 一键整体平移全部主 ROI 的纵向位置（像素）：负数=整体更远(上移)，正数=整体更近(下移)
+ROI_Y_OFFSET = 0
+
+# 5) 固定单 ROI 档位（LOOK_POINT=0~3）失锁时是否严格不回退：
+#    False -> 临时丢线时自动回退到最邻近的有效 ROI（实车更稳）
+#    True  -> 严格只看指定那一个 ROI，看不到直接进入回线/停车
+LOOK_ROI_STRICT = False
+
+# 6) 仅当 ROI_SPAN_MODE = "CUSTOM" 时生效的手动 ROI 定义（320x240，格式 (x, y, 宽, 高)，从远到近）
+CUSTOM_ROIS = (
+    (0, 32, 320, 24),   # ROI 0 (最远)
+    (0, 88, 320, 24),   # ROI 1 (中远)
+    (0, 144, 320, 24),  # ROI 2 (中近)
+    (0, 198, 320, 24),  # ROI 3 (最近)
+)
+
+# ==================== 活动 4：丢线回线策略参数 ====================
+RECOVER_HOLD_MS = 120       # 丢线初期短时大舵角过渡时长 (ms)，急弯更快切入差速回线
+RECOVER_TURN_MS = 2400      # 沿原方向差速急转寻线截止时间 (ms)
 RECOVER_REVERSE_MS = 2300   # 反向短时回扫截止时间 (ms)
 RECOVER_TIMEOUT_MS = 2600   # 超时彻底停车保护 (ms)
 RECOVER_TURN_SPEED = 0.16   # 急转模式两后轮目标速度绝对值 (m/s)
@@ -83,30 +118,114 @@ def recover_line(speed, steer, direction, lost_ms):
 IMG_W = 320
 IMG_H = 240
 
-# 任务三标准 4 个主 ROI（从远到近编号 0, 1, 2, 3，与官方框架完全一致）
-ROIS = (
+# 预设主 ROI 方案（从远到近编号 0, 1, 2, 3）
+ROIS_STANDARD = (
     (0, 55, 320, 24),   # ROI 0 (远端, yc=67)
     (0, 100, 320, 24),  # ROI 1 (中远, yc=112)
     (0, 145, 320, 24),  # ROI 2 (中近, yc=157)
     (0, 190, 320, 28),  # ROI 3 (近端, yc=204)
 )
-
-# 6 条黄金扫描带（顶部锚定 + 过渡带 + 4 个标准主 ROI，兼顾精度与 20+ FPS 实时性）
-# 元组格式: (x, y, w, h, main_roi_idx_or_None)
-SCAN_BANDS = (
-    (0, 34, 320, 20, None),   # Band 0: 顶部锚定带 (yc=44)
-    (0, 55, 320, 24, 0),      # Band 1: 主 ROI 0   (yc=67)
-    (0, 79, 320, 20, None),   # Band 2: 中上过渡带 (yc=89)
-    (0, 100, 320, 24, 1),     # Band 3: 主 ROI 1   (yc=112)
-    (0, 145, 320, 24, 2),     # Band 4: 主 ROI 2   (yc=157)
-    (0, 190, 320, 28, 3),     # Band 5: 主 ROI 3   (yc=204)
+ROIS_WIDE = (
+    (0, 32, 320, 24),   # ROI 0 (超远预瞄, yc=44，大弯更早发现、提前入弯)
+    (0, 88, 320, 24),   # ROI 1 (中远, yc=100)
+    (0, 144, 320, 24),  # ROI 2 (中近, yc=156)
+    (0, 198, 320, 24),  # ROI 3 (贴近车头, yc=210)
 )
-MAIN_ROI_TO_BAND = (1, 3, 4, 5)
 
 TARGET_ORIGIN_X = 160
 TARGET_ORIGIN_Y = 239
 IMAGE_RIGHT_IS_CAR_RIGHT = True   # 相机左右镜像时改 False
 VISION_FPS = 20.0
+
+
+def build_scan_layout():
+    """根据活动 3 的 ROI_SPAN_MODE / CUSTOM_ROIS / ROI_Y_OFFSET 动态生成主 ROI 与扫描带。"""
+    mode = str(ROI_SPAN_MODE).strip().upper()
+    if mode == "WIDE":
+        base_rois = ROIS_WIDE
+    elif mode == "CUSTOM":
+        base_rois = CUSTOM_ROIS
+    else:
+        base_rois = ROIS_STANDARD
+
+    rois = []
+    for rx, ry, rw, rh in base_rois:
+        ny = int(ry + ROI_Y_OFFSET)
+        max_y = min(IMG_H - rh - 1, int(TARGET_ORIGIN_Y - rh * 0.5 - 6))
+        if ny < 0:
+            ny = 0
+        elif ny > max_y:
+            ny = max_y
+        rois.append((int(rx), ny, int(rw), int(rh)))
+    rois = tuple(rois)
+
+    # 动态插入最多 2 条反光辅助带（顶部锚定带 + ROI0/ROI1 过渡带），保持 6 带高帧率
+    bands = []
+    if rois:
+        r0x, r0y, r0w, r0h = rois[0]
+        if r0y >= 22:
+            top_h = 20
+            top_y = max(0, r0y - top_h - 1)
+            bands.append((r0x, top_y, r0w, top_h, None))
+        for m_idx, (rx, ry, rw, rh) in enumerate(rois):
+            bands.append((rx, ry, rw, rh, m_idx))
+            if m_idx == 0 and len(rois) >= 2:
+                gap_start = ry + rh
+                gap_end = rois[1][1]
+                gap = gap_end - gap_start
+                if gap >= 16:
+                    aux_h = min(20, gap)
+                    aux_y = gap_start + (gap - aux_h) // 2
+                    bands.append((rx, aux_y, rw, aux_h, None))
+
+    bands.sort(key=lambda b: b[1])
+    bands = tuple(bands)
+    main_to_band = [0] * len(rois)
+    for b_idx, b in enumerate(bands):
+        if b[4] is not None:
+            main_to_band[b[4]] = b_idx
+    return rois, bands, tuple(main_to_band)
+
+
+def parse_look_point(raw_value, roi_count):
+    """解析 LOOK_POINT -> (mode, fixed_idx_or_None, label)。"""
+    if isinstance(raw_value, int) and not isinstance(raw_value, bool):
+        idx = raw_value
+        if 0 <= idx < roi_count:
+            return "ROI", idx, "ROI%d" % idx
+        raise ValueError("LOOK_POINT index out of range: %d" % idx)
+    text = str(raw_value).strip().upper()
+    if text == "FAR":
+        return "FAR", None, "FAR"
+    if text == "NEAR":
+        return "NEAR", None, "NEAR"
+    if text.startswith("ROI"):
+        text = text[3:]
+    if text.isdigit():
+        idx = int(text)
+        if 0 <= idx < roi_count:
+            return "ROI", idx, "ROI%d" % idx
+    raise ValueError("Unsupported LOOK_POINT: %r" % (raw_value,))
+
+
+def resolve_active_rois(raw_active, roi_count):
+    active = []
+    for idx in raw_active:
+        if isinstance(idx, int) and not isinstance(idx, bool) and 0 <= idx < roi_count:
+            if idx not in active:
+                active.append(idx)
+    if not active:
+        raise ValueError("ACTIVE_ROIS must contain at least one valid ROI index")
+    active.sort()
+    return tuple(active)
+
+
+ROIS, SCAN_BANDS, MAIN_ROI_TO_BAND = build_scan_layout()
+LOOK_MODE, LOOK_FIXED_ROI, LOOK_LABEL = parse_look_point(LOOK_POINT, len(ROIS))
+ACTIVE_ROI_TUPLE = resolve_active_rois(ACTIVE_ROIS, len(ROIS))
+ACTIVE_ROI_SET = set(ACTIVE_ROI_TUPLE)
+if LOOK_MODE == "ROI" and LOOK_FIXED_ROI not in ACTIVE_ROI_SET:
+    raise ValueError("LOOK_POINT=%s must be included in ACTIVE_ROIS=%r" % (LOOK_LABEL, ACTIVE_ROI_TUPLE))
 
 # 局部自适应 LAB 阈值参数
 LAB_A_MIN = -45
@@ -122,15 +241,15 @@ GLARE_RESCUE_RATIO = 0.72  # 反光补救阈值（适当放宽 L 上限捞回半
 GLARE_RESCUE_MAX = 56
 GLARE_MIN_CONTRAST = 10    # 反光补救模式下背景至少比线亮 10 L 单位
 
-# 透视宽度先验（兼容 1.5~2.5cm 黑胶带与 3~6cm 较宽黑道）
-LINE_WIDTH_TOP_PX = 22.0
-LINE_WIDTH_SLOPE = 0.085   # 每向下 1 像素宽增 0.085 px
-MIN_WIDTH_ABS = 9          # 绝对最小宽度（2~5px 地板接缝彻底绝杀）
+# 透视宽度先验（兼容 1.5~2.5cm 黑胶带与 3~6cm 较宽黑道，适配 y=36 远端变窄）
+LINE_WIDTH_TOP_PX = 18.0
+LINE_WIDTH_SLOPE = 0.095   # 每向下 1 像素宽增 0.095 px
+MIN_WIDTH_ABS = 8          # 绝对最小宽度（2~5px 地板接缝彻底绝杀）
 MIN_WIDTH_RATIO = 0.45     # 非反光区完整黑线最小宽度比例
 GLARE_MIN_WIDTH_RATIO = 0.68  # 反光区内要求更严格宽度比例，剔除被高光啃掉一半的偏心残片
 MAX_WIDTH_RATIO = 4.2      # 最大宽度比例（兼容较宽黑道，剔除大面积阴影）
 MAX_WIDTH_ABS = 145
-MIN_AVG_THICKNESS = 7.5    # pixels / h 最小平均水平厚度（杀细斜线）
+MIN_AVG_THICKNESS = 6.5    # pixels / h 最小平均水平厚度（杀细斜线，兼顾远端细黑线）
 MIN_FILL_DENSITY = 0.36    # pixels / (w * h) 最小实心填充率
 
 # 空间连续性与时间滤波参数
@@ -142,8 +261,8 @@ GLITCH_HOLD_FRAMES = 2     # 稳定锁定后允许抗瞬时单帧闪丢帧数
 
 # 底盘控制限幅与 PID 辅助参数
 MAX_SPEED = 0.70
-MAX_STEER = 0.52            # 严格限幅在 30° 以内（0.52 rad ≈ 29.8°），保护舵机防打齿
-MAX_STEER_STEP = 0.07       # 单帧最大转向变化量（rad/帧，约 4.0°/帧），防止舵机突变打齿
+MAX_STEER = 0.59            # 限幅 33.8°（590 mrad <= 协议 600 mrad），兼顾大弯半径与轮胎不蹭车体
+MAX_STEER_STEP = 0.14       # 单帧最大转向变化量（rad/帧，约 8.0°/帧），大弯响应更快且不打齿
 PID_INTEGRAL_LIMIT = 30.0
 PID_D_FILTER_ALPHA = 0.30
 PID_RESET_GAP_MS = 500
@@ -303,12 +422,31 @@ def select_target(result):
     result.near_error = point_error(near[1], near[2])
     result.curve_deg = result.far_error - result.near_error
 
-    selected = far if LOOK_POINT == "FAR" else near
-    result.angle_deg = result.far_error if LOOK_POINT == "FAR" else result.near_error
+    selected = None
+    reason_prefix = "OK_"
+    if LOOK_MODE == "FAR":
+        selected = far
+        result.angle_deg = result.far_error
+    elif LOOK_MODE == "NEAR":
+        selected = near
+        result.angle_deg = result.near_error
+    else:
+        for p in result.points:
+            if p[0] == LOOK_FIXED_ROI:
+                selected = p
+                break
+        if selected is None:
+            if LOOK_ROI_STRICT:
+                result.reason = "MISS_ROI%d" % LOOK_FIXED_ROI
+                return
+            selected = min(result.points, key=lambda p: (abs(p[0] - LOOK_FIXED_ROI), p[0]))
+            reason_prefix = "FB_"
+        result.angle_deg = point_error(selected[1], selected[2])
+
     result.target_roi = selected[0]
     result.target_xy = (int(selected[1] + 0.5), int(selected[2] + 0.5))
     result.valid = True
-    result.reason = "OK_" + selected[4]
+    result.reason = reason_prefix + selected[4]
 
 
 def _fit_weighted_line(pts, y_ref):
@@ -573,6 +711,9 @@ class AntiGlareLineVision:
 
         final_points = []
         for m_idx, roi in enumerate(ROIS):
+            if m_idx not in ACTIVE_ROI_SET:
+                self.last_roi_x[m_idx] = None
+                continue
             # 找到该主 ROI 对应的 scan band 索引
             b_idx = MAIN_ROI_TO_BAND[m_idx]
             yc = roi[1] + roi[3] * 0.5
@@ -771,8 +912,12 @@ class CarController:
         if not AUTO_CURVE_SLOWDOWN:
             return DRIVE_SPEED
         err_abs = abs(result.angle_deg) if result.angle_deg is not None else 0.0
-        curv_abs = abs(result.curve_deg)
-        severity = max(0.0, (err_abs - 10.0) / 30.0, (curv_abs - 12.0) / 30.0)
+        # NEAR 模式下绝不偷看远端 curve_deg 提前减速，避免掩盖近预瞄特性
+        if LOOK_MODE == "NEAR":
+            severity = max(0.0, (err_abs - 12.0) / 30.0)
+        else:
+            curv_abs = abs(result.curve_deg)
+            severity = max(0.0, (err_abs - 10.0) / 30.0, (curv_abs - 12.0) / 30.0)
         severity = limit(severity, 0.0, 1.0)
         v = DRIVE_SPEED - severity * (DRIVE_SPEED - CURVE_MIN_SPEED)
         return limit(v, CURVE_MIN_SPEED, DRIVE_SPEED)
@@ -866,7 +1011,7 @@ def log_frame(elapsed, result, controller, command, dt):
         % (
             elapsed,
             result.frame_id,
-            LOOK_POINT,
+            LOOK_LABEL,
             controller.status,
             int(result.valid),
             csv_number(result.angle_deg),
@@ -894,9 +1039,18 @@ def draw_debug(img, result, controller, command, dt):
     if SHOW_BINARY_PREVIEW:
         img.binary([result.black_threshold], invert=True)
 
-    # 1. 画 4 个主 ROI 框
-    for roi in ROIS:
-        img.draw_rectangle(roi, color=(90, 90, 90), thickness=1)
+    # 1. 画 4 个主 ROI 框（当前命中的目标 ROI 用红框高亮，未启用的用暗灰框）
+    for m_idx, roi in enumerate(ROIS):
+        if result.target_roi == m_idx:
+            box_col = (255, 60, 60)
+            box_th = 2
+        elif m_idx in ACTIVE_ROI_SET:
+            box_col = (120, 120, 120)
+            box_th = 1
+        else:
+            box_col = (45, 45, 45)
+            box_th = 1
+        img.draw_rectangle(roi, color=box_col, thickness=box_th)
 
     # 2. 画所有 8 条扫描带的实测点（浅青色小框）
     for b_idx, cx, cy, w, rect in result.band_hits:
@@ -929,8 +1083,10 @@ def draw_debug(img, result, controller, command, dt):
 
     # 6. 顶部 HUD 信息
     mode_tag = "DRY" if controller.dry_run else "TX"
+    span_tag = str(ROI_SPAN_MODE).strip().upper()[:1]
+    dy_tag = "" if ROI_Y_OFFSET == 0 else (" DY:%+d" % ROI_Y_OFFSET)
     rows = [
-        "%s %s [%s]" % (LOOK_POINT, controller.status, mode_tag),
+        "%s(%s)%s %s [%s]" % (LOOK_LABEL, span_tag, dy_tag, controller.status, mode_tag),
         "ERR:%s ROI:%s GLR:%d" % (csv_number(result.angle_deg), str(result.target_roi), result.glare_bands),
         "V:%.2f Z:%+.3f M:%d" % (command.speed, command.steer, command.mode),
         "DT:%dms PROC:%dms %s" % (dt, result.process_ms, result.reason),
@@ -987,7 +1143,14 @@ def main():
         elapsed = 0
         frame_id = 0
 
-        print("# TASK3_VISION_NAV_V2 READY", LOOK_POINT, "DRY_RUN=" + str(DRY_RUN_NO_CHASSIS))
+        print(
+            "# TASK3_VISION_NAV_V2 READY",
+            LOOK_LABEL,
+            "SPAN=" + str(ROI_SPAN_MODE),
+            "ACTIVE=" + str(ACTIVE_ROI_TUPLE),
+            "Y_OFF=" + str(ROI_Y_OFFSET),
+            "DRY_RUN=" + str(DRY_RUN_NO_CHASSIS),
+        )
         print("# PID", LINE_KP, LINE_KI, LINE_KD, "SPEED", DRIVE_SPEED)
         print(CSV_HEADER)
 
