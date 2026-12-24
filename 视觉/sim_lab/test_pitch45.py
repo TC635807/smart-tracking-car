@@ -134,7 +134,8 @@ class TestTurnDirection(unittest.TestCase):
             if self.ctrl.status == "LOST_STOP":
                 break
         self.assertIn("REC_L", states)
-        self.assertIn("REV_R", states)
+        self.assertNotIn("REV_R", states)
+        self.assertNotIn("REV_L", states)
         self.assertEqual(states[-1], "LOST_STOP")
         self.assertEqual(cmd.speed, 0)
         self.assertEqual(self.step(*line).speed, 0)

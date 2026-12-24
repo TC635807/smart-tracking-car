@@ -46,23 +46,23 @@ A_LAT_MAX = 0.55
 A_BRAKE_PLAN = 1.40
 START_LOCK_FRAMES = 2
 
-# 峰值曲率只作辅助，近端航向和横向误差用于保持中心。
-FF_LAG_S = 0.20
-K_FF = 0.35
-FF_PREVIEW_D = 0.30          # 地图弧长上的前馈衰减截止距离
-FF_PREVIEW_W = 0.65
-K_PP = 0.40
+# 加强曲率前馈与前视预瞄，提前入弯。
+FF_LAG_S = 0.24
+K_FF = 0.55
+FF_PREVIEW_D = 0.36          # 地图弧长上的前馈衰减截止距离
+FF_PREVIEW_W = 0.78
+K_PP = 0.50
 K_ST_PSI = 1.08
 K_ST_Y = 6.0
 ST_Y_CURVE_MIN = 0.75
 ST_V_SOFT = 0.18
 K_D_PSI = 0.032
-LD_MIN_M = 0.10
-LD_MAX_M = 0.18
-LD_BASE_M = 0.075
+LD_MIN_M = 0.12
+LD_MAX_M = 0.21
+LD_BASE_M = 0.095
 LD_KV = 0.22
 LD_KK = 0.008
-MAX_STEER_STEP = 0.32
+MAX_STEER_STEP = 0.42
 
 # 保留原有切弯接口，短视距下不主动向弯内偏移。
 APEX_K_DEADBAND = 0.65
@@ -78,25 +78,25 @@ DIFF_ENTER_PSI_HARD = 1.15
 DIFF_EXIT_PSI = 0.34
 DIFF_EXIT_KAPPA = 4.40
 DIFF_MAX_INSIDE_M = 0.060
-DIFF_ASSIST_SPEED = 0.15
-DIFF_YAW_EFF = 0.60
+DIFF_ASSIST_SPEED = 0.19
+DIFF_YAW_EFF = 0.30
 DIFF_FWD_CREEP = 0.08
 
 BLIND_MAP_CURVE_MS = 120
 BLIND_MAP_STRAIGHT_MS = 80
 ARC_CONT_SPEED = 0.26        # 兼容 meta.txt 日志字段
-RECOVER_DIFF_SPEED = 0.14
-RECOVER_SWEEP_PRIMARY_DEG = 95.0    # 先按最后可信的出边方向搜索，再反扫越过原航向
-RECOVER_SWEEP_REVERSE_DEG = 200.0
+RECOVER_DIFF_SPEED = 0.20
+RECOVER_SWEEP_PRIMARY_DEG = 220.0   # 始终沿黑线消失侧满舵差速搜线，不反向回扫
+RECOVER_SWEEP_REVERSE_DEG = 0.0
 RECOVER_TIMEOUT_MS = 5500
 RECOVER_RELOCK_FRAMES = 2
 EDGE_ASSIST = True
-EDGE_COOLDOWN_MS = 420
-EDGE_OFFSET_PX = 70
-EDGE_PULSE_MS = 75
-EDGE_TRIGGER_RAD = 0.44
+EDGE_COOLDOWN_MS = 240
+EDGE_OFFSET_PX = 52
+EDGE_PULSE_MS = 140
+EDGE_TRIGGER_RAD = 0.34
 EDGE_SPEED = 0.16
-EDGE_STEER_MIN = 0.14
+EDGE_STEER_MIN = 0.22
 
 # K210 视觉与循环参数
 IMG_W = 320
@@ -560,8 +560,9 @@ class LocalTrackSLAM:
         self.est_steer += clamp(tgt - self.est_steer, -SERVO_SLEW_RAD_S * dt_s, SERVO_SLEW_RAD_S * dt_s)
         self.est_speed += clamp(cmd_v - self.est_speed, -MOTOR_RAMP_MPS2 * dt_s, MOTOR_RAMP_MPS2 * dt_s)
         if cmd_mode in (1, 2) and self.est_speed > 0.01:
-            omega = (1.0 if cmd_mode == 2 else -1.0) * (2.0 * self.est_speed / TRACK_M) * DIFF_YAW_EFF
-            vb = self.est_speed * DIFF_FWD_CREEP
+            v_diff = min(self.est_speed, cmd_v)
+            omega = (1.0 if cmd_mode == 2 else -1.0) * (2.0 * v_diff / TRACK_M) * DIFF_YAW_EFF
+            vb = v_diff * DIFF_FWD_CREEP
         else:
             vb = self.est_speed
             omega = (vb / WHEELBASE_M) * math.tan(self.est_steer)
@@ -999,6 +1000,11 @@ class ApexRaceController:
 
         # IMAGE_RIGHT_IS_CAR_RIGHT=True 时，u < 160 在画面左侧 => 赛道在左 (+1)
         sgn = -1.0 if IMAGE_RIGHT_IS_CAR_RIGHT else 1.0
+        near = sgn * (u_near - 160)
+        far = sgn * (u_far - 160)
+        # 若近远端横跨画面对角（>200px，通常是远端误连背景阴影），不让误检覆盖消失方向
+        if near * far < 0 and abs(u_far - u_near) > 200.0:
+            return
         side_bonus = 0.0
         for u, _, is_side in px:
             if is_side or u <= 38 or u >= (IMG_W - 38):
@@ -1010,10 +1016,8 @@ class ApexRaceController:
         vel_score = sgn * clamp(du / 55.0, -0.65, 0.65) * 0.45
         raw_score = clamp(pos_score + vel_score + clamp(side_bonus, -0.9, 0.9), -2.0, 2.0)
         # 近、远端同侧且向外延伸时，限制地图反打。出弯跨过画面中心就解除。
-        near = sgn * (u_near - 160)
-        far = sgn * (u_far - 160)
         edge = 0
-        if abs(near) >= 45 and near * far > 0 and abs(far) >= max(85, abs(near) - 15):
+        if abs(near) >= 38 and near * far > 0 and abs(far) >= max(72, abs(near) - 15):
             edge = 1 if near > 0 else -1
         if not edge or edge != self.edge_dir:
             self.edge_streak = 0
@@ -1216,15 +1220,9 @@ class ApexRaceController:
 
         self.diff_active = False
         self.prev_e_psi, self.d_psi_filt = None, 0.0
-        if self.recover_phase == 2:
-            if self.recover_swept_rad < math.radians(RECOVER_SWEEP_PRIMARY_DEG):
-                self.status = "REC_L" if self.recover_dir > 0 else "REC_R"
-                return self.send(diff_command(self.recover_dir, RECOVER_DIFF_SPEED))
-            self.recover_phase, self.recover_dir, self.recover_swept_rad = 3, -self.recover_dir, 0.0
-
-        if self.recover_swept_rad >= math.radians(RECOVER_SWEEP_REVERSE_DEG):
+        if self.recover_swept_rad >= math.radians(RECOVER_SWEEP_PRIMARY_DEG):
             return self._stop_tracking("LOST_STOP")
-        self.status = "REV_L" if self.recover_dir > 0 else "REV_R"
+        self.status = "REC_L" if self.recover_dir > 0 else "REC_R"
         return self.send(diff_command(self.recover_dir, RECOVER_DIFF_SPEED))
 
     def _stop_tracking(self, status):
