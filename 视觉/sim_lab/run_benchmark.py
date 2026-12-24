@@ -125,7 +125,7 @@ def run_episode(
 ):
     """Physical pitch can differ from calibration. Delay is extra to the two chassis queue frames."""
     if cam_pitch_deg is None:
-        cam_pitch_deg = getattr(mod, "CAM_PITCH_DEG", 60.0)
+        cam_pitch_deg = getattr(mod, "CAM_PITCH_DEG", 45.0)
     SIM_CLOCK.now_ms = 0
     dt_s = 1.0 / fps
     dt_ms = int(round(dt_s * 1000.0))
@@ -154,6 +154,10 @@ def run_episode(
         vision = mod.AntiGlareLineVision()
         ctrl = mod.CarController(port=None, dry_run=True)
 
+    # Closed-loop progress and the finish line must use the same axle.
+    # Otherwise a 14.4 cm wheelbase gives the car a head start on small loops.
+    if closed:
+        sx, sy = veh.front_axle_xy()
     # Find initial track index nearest start pose
     prog_idx = 0
     bd0 = 1e9

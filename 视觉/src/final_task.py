@@ -22,12 +22,12 @@ SD_IMG_PERIOD_MS = 1500      # 正常巡线定时截图间隔 (ms)
 SD_IMG_MAX_COUNT = 45        # SD 卡单次运行最多保存 JPG 张数
 SD_IMG_QUALITY = 55          # SD 卡 JPEG 压缩质量（约 8~12KB/张，写卡快）
 
-# 板面与地面约 30°，光轴相对水平向下约 60°。高度以镜头中心为准。
+# 光轴相对水平向下 45°（板面与地面约 45°）。高度以镜头中心为准。
 CAM_X_M = 0.145
 CAM_H_M = 0.145
-CAM_PITCH_DEG = 60.0
+CAM_PITCH_DEG = 45.0
 CAM_HFOV_DEG = 60.0
-MAX_LOOKAHEAD_M = 0.20       # H=14.5cm、HFOV=60° 时，顶行前视约 19.5cm
+MAX_LOOKAHEAD_M = 0.36       # H=14.5cm、HFOV=60° 时，顶行前视约 36.6cm
 TAPE_WIDTH_M = 0.020
 IMAGE_RIGHT_IS_CAR_RIGHT = True
 
@@ -39,7 +39,7 @@ MAX_STEER = 0.590
 SERVO_SLEW_RAD_S = 3.1416
 MOTOR_RAMP_MPS2 = 2.62
 
-# P60-R1：短视距标定。正常巡线的速度限制独立于下位机的协议上限。
+# P45-R2：45° 俯视标定。正常巡线的速度限制独立于下位机的协议上限。
 V_STRAIGHT_MAX = 0.36
 V_CORNER_MIN = 0.21
 A_LAT_MAX = 0.55
@@ -48,8 +48,8 @@ START_LOCK_FRAMES = 2
 
 # 峰值曲率只作辅助，近端航向和横向误差用于保持中心。
 FF_LAG_S = 0.20
-K_FF = 0.45
-FF_PREVIEW_D = 0.22          # 地图弧长上的前馈衰减截止距离
+K_FF = 0.35
+FF_PREVIEW_D = 0.30          # 地图弧长上的前馈衰减截止距离
 FF_PREVIEW_W = 0.65
 K_PP = 0.40
 K_ST_PSI = 1.08
@@ -78,18 +78,25 @@ DIFF_ENTER_PSI_HARD = 1.15
 DIFF_EXIT_PSI = 0.34
 DIFF_EXIT_KAPPA = 4.40
 DIFF_MAX_INSIDE_M = 0.060
-DIFF_ASSIST_SPEED = 0.19
+DIFF_ASSIST_SPEED = 0.15
 DIFF_YAW_EFF = 0.60
 DIFF_FWD_CREEP = 0.08
 
 BLIND_MAP_CURVE_MS = 120
 BLIND_MAP_STRAIGHT_MS = 80
 ARC_CONT_SPEED = 0.26        # 兼容 meta.txt 日志字段
-RECOVER_DIFF_SPEED = 0.19
-RECOVER_SWEEP_PRIMARY_DEG = 195.0   # 丢线后直接朝黑线消失方向持续原地差速回旋最多 195°
-RECOVER_SWEEP_REVERSE_DEG = 300.0   # 若主方向未找回则反向大回旋 300°
+RECOVER_DIFF_SPEED = 0.14
+RECOVER_SWEEP_PRIMARY_DEG = 95.0    # 先按最后可信的出边方向搜索，再反扫越过原航向
+RECOVER_SWEEP_REVERSE_DEG = 200.0
 RECOVER_TIMEOUT_MS = 5500
-RECOVER_RELOCK_FRAMES = 1
+RECOVER_RELOCK_FRAMES = 2
+EDGE_ASSIST = True
+EDGE_COOLDOWN_MS = 420
+EDGE_OFFSET_PX = 70
+EDGE_PULSE_MS = 75
+EDGE_TRIGGER_RAD = 0.44
+EDGE_SPEED = 0.16
+EDGE_STEER_MIN = 0.14
 
 # K210 视觉与循环参数
 IMG_W = 320
@@ -208,7 +215,7 @@ class CameraGeometry:
         return 24.0 if zc <= 0.05 else clamp(self.tape_width_m * self.fx / zc, 5.0, 60.0)
 
     def _build_scan_bands(self):
-        d_near = max(0.05, self.min_ground_x - self.cam_x + 0.015)
+        d_near = max(0.05, self.min_ground_x - self.cam_x)
         d_far = max(d_near + 0.02, self.max_lookahead_m)
         ycs = []
         if d_far - d_near >= 0.20:
@@ -431,7 +438,8 @@ class CurveVisionEngine:
                 nx, ny, nside = cj[0], cj[1], cj[3]
                 vx, vy = nx - cx, ny - cy
                 d2 = vx * vx + vy * vy
-                if d2 < 0.0004 or d2 > 0.0484:
+                # 45° 相邻扫描带最远间隔约 5cm，避免将另一侧远处阴影接到近端。
+                if d2 < 0.0004 or d2 > 0.0144:
                     continue
                 dist = math.sqrt(d2)
                 ca = (vx * dir_x + vy * dir_y) / dist
@@ -733,6 +741,10 @@ class LocalTrackSLAM:
 
         smi, sd = self._find_nearest_idx(obs_pts[0][0], obs_pts[0][1])
         emi, ed = self._find_nearest_idx(obs_pts[-1][0], obs_pts[-1][1])
+        # 匹配索引倒序时拼接前后缀会让地图折返。
+        if emi < smi:
+            self._seed_from_obs(obs_pts)
+            return True
         fused = list(self.map_pts[:smi]) if (sd < 0.14 and smi > 0) else []
         for ox, oy, ocf in obs_pts:
             mi, d = self._find_nearest_idx(ox, oy)
@@ -914,6 +926,11 @@ class ApexRaceController:
         self.vision_exit_dir = 0
         self.vision_exit_score = 0.0
         self.prev_u_mid = None
+        self.edge_dir = 0
+        self.edge_streak = 0
+        self.assist_ms = None
+        self.relock_u = None
+        self.guard = "OK"
         self.last_query = TrackQuery()
         self.last_frame = bytearray(11)
 
@@ -935,12 +952,39 @@ class ApexRaceController:
                 cmd = MotionCommand(cmd.speed, self.last_command.steer + MAX_STEER_STEP, 0)
             elif d < -MAX_STEER_STEP:
                 cmd = MotionCommand(cmd.speed, self.last_command.steer - MAX_STEER_STEP, 0)
+        # 限速器可能保留上一帧的反向舵量。确认出边时先回中，避免继续反打。
+        if cmd.mode == MODE_NORMAL and cmd.speed > 0 and self.edge_dir * cmd.steer < 0:
+            cmd = MotionCommand(cmd.speed, 0.0, MODE_NORMAL)
         fr = self.make_frame(cmd.speed, cmd.steer, cmd.mode)
         if (not self.dry_run) and (self.port is not None):
             if self.port.write(fr) != 11:
                 raise OSError("UART short write")
         self.last_command = cmd
         return cmd
+
+    def _check_line(self, vframe):
+        # 原始像素仍写入日志。不要让孤点或画面顶角的短线更新方向、地图或丢线计时。
+        px = vframe.obs_px
+        if not vframe.valid or not px:
+            return "EMPTY"
+        if len(px) < 2:
+            return "SINGLE"
+        u, v, _ = px[0]
+        fu, fv, _ = px[-1]
+        if max(v, fv) < 96 and (max(u, fu) < 72 or min(u, fu) > IMG_W - 72):
+            return "CORNER"
+        # 近端从一侧跳到另一侧时，先按失线处理，让连续观测确认新位置。
+        side = (160 - u) if IMAGE_RIGHT_IS_CAR_RIGHT else (u - 160)
+        if self.running and self.lost_start_ms is None and self.edge_dir * side < -75:
+            return "JUMP"
+        if self.lost_start_ms is not None or not self.running:
+            if max(v, fv) < 96 or (abs(u - fu) < 22 and abs(v - fv) < 20):
+                return "SHORT"
+            # 对侧边缘必须先向画面内延伸，避免旋转时锁住另一角的背景。
+            if (self.recover_phase == 2 and self.recover_dir * side < -90
+                    and abs(fu - 160) > 90 and (len(px) < 3 or max(v, fv) < 170)):
+                return "OPPOSITE"
+        return "OK"
 
     def _update_vision_exit_dir(self, vframe):
         """直接基于原始相机像素记录黑线偏向与消失方向（不受开环 SLAM 漂移污染）。"""
@@ -965,12 +1009,26 @@ class ApexRaceController:
         pos_score = sgn * (((u_far - 160.0) / 160.0) * 0.72 + ((u_near - 160.0) / 160.0) * 0.28)
         vel_score = sgn * clamp(du / 55.0, -0.65, 0.65) * 0.45
         raw_score = clamp(pos_score + vel_score + clamp(side_bonus, -0.9, 0.9), -2.0, 2.0)
-        # 快速 EMA：让丢线前最后 2~3 帧的画面边缘方向占主导
+        # 近、远端同侧且向外延伸时，限制地图反打。出弯跨过画面中心就解除。
+        near = sgn * (u_near - 160)
+        far = sgn * (u_far - 160)
+        edge = 0
+        if abs(near) >= 45 and near * far > 0 and abs(far) >= max(85, abs(near) - 15):
+            edge = 1 if near > 0 else -1
+        if not edge or edge != self.edge_dir:
+            self.edge_streak = 0
+        if edge:
+            self.edge_streak += 1
+        self.edge_dir = edge
         self.vision_exit_score = 0.35 * self.vision_exit_score + 0.65 * raw_score
-        if abs(raw_score) >= 0.14:
+        if edge:
+            self.vision_exit_dir = edge
+        elif abs(raw_score) >= 0.14:
             self.vision_exit_dir = 1 if raw_score > 0.0 else -1
         elif abs(self.vision_exit_score) >= 0.12:
             self.vision_exit_dir = 1 if self.vision_exit_score > 0.0 else -1
+        elif abs(near) < 18 and abs(far) < 18:
+            self.vision_exit_dir = self.last_good_dir = 0
 
     def _compute_race_speed(self, q):
         v_now = math.sqrt(A_LAT_MAX / max(abs(q.kappa_now), 0.90 * abs(q.kappa_ff), 0.05))
@@ -1006,6 +1064,28 @@ class ApexRaceController:
         self.prev_e_psi = q.e_psi
         self.last_ff, self.last_pp, self.last_st = 0.50 * dff, K_PP * dpp, (1.0 - K_PP) * dst
         return clamp(self.last_pp + self.last_st + self.last_ff + K_D_PSI * self.d_psi_filt, -MAX_STEER, MAX_STEER)
+
+    def _race_command(self, q, vframe, dt_s, now_ms):
+        speed = self._compute_race_speed(q)
+        steer = self._compute_lateral_steer(q, dt_s)
+        side = self.edge_dir
+        if side:
+            # 仅在近端也偏出时加舵；远端单独出边可能是 S 弯的下一段。
+            offset = abs(vframe.obs_px[0][0] - 160)
+            speed = EDGE_SPEED
+            steer = side * max(side * steer, min(MAX_STEER, EDGE_STEER_MIN + offset * 0.0035))
+            elapsed = EDGE_COOLDOWN_MS if self.assist_ms is None else time.ticks_diff(now_ms, self.assist_ms)
+            start = elapsed >= EDGE_COOLDOWN_MS and offset >= EDGE_OFFSET_PX
+            hold = elapsed < EDGE_PULSE_MS and self.last_command.mode != MODE_NORMAL
+            if (EDGE_ASSIST and self.edge_streak >= 2 and (start or hold)
+                    and side * self.last_command.steer >= EDGE_TRIGGER_RAD):
+                # 已大舵量仍将出界，短时差速辅助。出边条件消失则立即结束。
+                if start:
+                    self.assist_ms = now_ms
+                self.status = "EDGE_L" if side > 0 else "EDGE_R"
+                return self.send(diff_command(side, DIFF_ASSIST_SPEED))
+        self.status = "RACE"
+        return self.send(MotionCommand(speed, steer, 0))
 
     def _infer_dir(self, q, prefer_vision=True):
         # 丢线回旋时：最高优先级信任“黑线最后在相机画面哪一侧消失”，绝不被漂移 SLAM 带偏！
@@ -1044,23 +1124,37 @@ class ApexRaceController:
     def update(self, vframe, dt_ms, now_ms):
         dt_s = max(0.005, min(0.25, dt_ms * 0.001))
         dth = self.slam.predict(dt_s, self.last_command.speed, self.last_command.steer, self.last_command.mode)
-        if vframe.valid:
-            self._update_vision_exit_dir(vframe)
-        # 一旦进入丢线回旋阶段后重新看到 >=2 点，直接用新视觉重建局部地图（彻底清除开环漂移）
-        was_lost = (self.lost_start_ms is not None)
-        if was_lost and vframe.valid and len(vframe.obs_pts) >= 2:
-            lost_ms_now = max(0, time.ticks_diff(now_ms, self.lost_start_ms))
-            if self.recover_phase >= 1 or lost_ms_now >= 100:
-                self.slam._seed_from_obs(vframe.obs_pts)
-                self.slam.last_obs_time_ms = now_ms
-                obs_ok = True
-            else:
-                obs_ok = self.slam.update(vframe.obs_pts, now_ms, allow_far_reset=True)
-        else:
-            obs_ok = self.slam.update(vframe.obs_pts if vframe.valid else [], now_ms,
-                                      allow_far_reset=(not self.running) or (self.recover_phase >= 1))
+        self.guard = self._check_line(vframe)
+        was_lost = self.lost_start_ms is not None
+        if was_lost and time.ticks_diff(now_ms, self.lost_start_ms) >= RECOVER_TIMEOUT_MS:
+            return self._stop_tracking("LOST_STOP")
+        if self.recover_phase >= 2:
+            self.recover_swept_rad += abs(dth)
+        if self.guard == "OK" and was_lost:
+            # 确认两帧的近端位置连续后再重建，候选帧不提前向前开。
+            u = vframe.obs_px[0][0]
+            if self.relock_u is None or abs(u - self.relock_u) > 100:
+                self.recover_relock_streak = 0
+            self.relock_u = u
+            self.recover_relock_streak += 1
+            if self.recover_relock_streak < RECOVER_RELOCK_FRAMES:
+                self.status = "RELOCK"
+                return self.send(stop_command())
+            self.slam.reset()
+            self.vision_exit_score = 0.0
+            self.vision_exit_dir = self.last_good_dir = 0
+        obs = vframe.obs_pts if self.guard == "OK" else []
+        obs_ok = self.slam.update(obs, now_ms, allow_far_reset=not self.running or was_lost)
         q = self.slam.query(self.slam.est_speed)
+        if obs_ok and q.valid and abs(q.e_psi) > 1.48 and obs[-1][0] > obs[0][0] + 0.025:
+            # 可见线向前延伸，旧图却指向车后。丢弃折返段及旧微分项。
+            self.slam._seed_from_obs(obs)
+            self.prev_e_psi, self.d_psi_filt = None, 0.0
+            q = self.slam.query(self.slam.est_speed)
+            self.guard = "RESEED"
         self.last_query = q
+        if obs_ok and q.valid:
+            self._update_vision_exit_dir(vframe)
 
         if not self.running:
             if obs_ok and q.valid:
@@ -1076,10 +1170,7 @@ class ApexRaceController:
 
         if obs_ok and q.valid:
             if self.lost_start_ms is not None:
-                self.recover_relock_streak += 1
-                if self.recover_relock_streak < RECOVER_RELOCK_FRAMES:
-                    self.status = "RELOCK"
-                    return self.send(MotionCommand(V_CORNER_MIN, self._compute_lateral_steer(q, dt_s), 0))
+                self.relock_u = None
                 self.lost_start_ms = None
                 self.recover_phase = self.recover_relock_streak = 0
                 self.recover_swept_rad = self.d_psi_filt = 0.0
@@ -1093,12 +1184,11 @@ class ApexRaceController:
             if ENABLE_PROACTIVE_DIFF:
                 q = self.slam.query(self.slam.est_speed)
                 self.last_query = q
-            self.status = "RACE"
-            return self.send(MotionCommand(self._compute_race_speed(q), self._compute_lateral_steer(q, dt_s), 0))
+            return self._race_command(q, vframe, dt_s, now_ms)
 
         # ==================== 丢线保护：极短盲推后，立即朝黑线消失方向持续原地回旋 ====================
-        self.recover_relock_streak = 0
-        self.prev_u_mid = None
+        self.recover_relock_streak = self.edge_streak = 0
+        self.prev_u_mid = self.relock_u = None
         if self.lost_start_ms is None:
             self.lost_start_ms = now_ms
             self.recover_swept_rad = 0.0
@@ -1106,19 +1196,12 @@ class ApexRaceController:
             self.recover_phase = 0
 
         lost_ms = max(0, time.ticks_diff(now_ms, self.lost_start_ms))
-        if lost_ms >= RECOVER_TIMEOUT_MS:
-            self.running = self.diff_active = False
-            self.lost_start_ms = None
-            self.slam.reset()
-            self.status = "LOST_STOP"
-            return self.send(stop_command())
-
         if self.recover_phase == 0:
             is_c = q.valid and (abs(q.kappa_now) >= 1.6 or abs(q.kappa_ff) >= 1.8
                                 or (q.kappa_peak_abs >= 2.4 and q.d_peak <= 0.30)
                                 or abs(q.e_psi) >= 0.35)
             max_blind = BLIND_MAP_CURVE_MS if is_c else BLIND_MAP_STRAIGHT_MS
-            if q.valid and q.map_ahead_m >= 0.07 and abs(q.e_psi) < 0.85 and lost_ms <= max_blind:
+            if not self.edge_dir and q.valid and q.map_ahead_m >= 0.07 and abs(q.e_psi) < 0.85 and lost_ms <= max_blind:
                 if self._check_diff(q, dth, None):
                     self.status = "MDIFF_L" if self.diff_dir > 0 else "MDIFF_R"
                     return self.send(diff_command(self.diff_dir, DIFF_ASSIST_SPEED))
@@ -1128,34 +1211,35 @@ class ApexRaceController:
             # 超过极短盲推窗口：立即清空漂移 SLAM 地图，锁定黑线消失方向，直接进入持续回旋！
             self.diff_active = False
             self.prev_e_psi, self.d_psi_filt = None, 0.0
-            self.recover_dir = self._infer_dir(q, prefer_vision=True)
             self.slam.reset()
             self.recover_phase, self.recover_swept_rad = 2, 0.0
 
         self.diff_active = False
         self.prev_e_psi, self.d_psi_filt = None, 0.0
-        self.recover_swept_rad += abs(dth)
         if self.recover_phase == 2:
-            if self.recover_swept_rad >= math.radians(RECOVER_SWEEP_PRIMARY_DEG):
-                self.recover_phase, self.recover_dir, self.recover_swept_rad = 3, -self.recover_dir, 0.0
-            self.status = "REC_L" if self.recover_dir > 0 else "REC_R"
-            return self.send(diff_command(self.recover_dir, RECOVER_DIFF_SPEED))
+            if self.recover_swept_rad < math.radians(RECOVER_SWEEP_PRIMARY_DEG):
+                self.status = "REC_L" if self.recover_dir > 0 else "REC_R"
+                return self.send(diff_command(self.recover_dir, RECOVER_DIFF_SPEED))
+            self.recover_phase, self.recover_dir, self.recover_swept_rad = 3, -self.recover_dir, 0.0
 
         if self.recover_swept_rad >= math.radians(RECOVER_SWEEP_REVERSE_DEG):
-            self.running = False
-            self.lost_start_ms = None
-            self.slam.reset()
-            self.status = "LOST_STOP"
-            return self.send(stop_command())
+            return self._stop_tracking("LOST_STOP")
         self.status = "REV_L" if self.recover_dir > 0 else "REV_R"
         return self.send(diff_command(self.recover_dir, RECOVER_DIFF_SPEED))
 
-    def fault_stop(self):
+    def _stop_tracking(self, status):
         self.running = self.diff_active = False
-        self.lost_start_ms = None
+        self.assist_ms = None
+        self.valid_streak = self.recover_phase = self.recover_relock_streak = 0
+        self.edge_dir = self.edge_streak = self.last_good_dir = self.vision_exit_dir = 0
+        self.vision_exit_score = self.d_psi_filt = 0.0
+        self.prev_u_mid = self.prev_e_psi = self.relock_u = self.lost_start_ms = None
         self.slam.reset()
-        self.status = "FAULT"
+        self.status = status
         return self.send(stop_command())
+
+    def fault_stop(self):
+        return self._stop_tracking("FAULT")
 
     def safe_stop(self, repeats=10):
         if self.dry_run or self.port is None:
@@ -1171,7 +1255,7 @@ class SDCardFlightLogger:
     CSV_HDR = (
         "frame,t_ms,dt_ms,proc_ms,state,valid,n_raw,n_obs,n_map,edir,phase,"
         "v_cmd,str_cmd,mode,ey,psi_d,k_now,k_ff,k_pk,d_pk,"
-        "bg_l,thr_l,glr,h_mask,v_cnt,near_u,near_v,far_u,far_v,near_x,near_y,far_x,far_y\n"
+        "bg_l,thr_l,glr,h_mask,v_cnt,near_u,near_v,far_u,far_v,near_x,near_y,far_x,far_y,guard,edge_dir,search_dir\n"
     )
 
     def __init__(self, root=SD_LOG_ROOT, flash_root=FLASH_LOG_ROOT, allow_flash_fallback=ENABLE_FLASH_FALLBACK):
@@ -1321,8 +1405,11 @@ class SDCardFlightLogger:
                 CAM_X_M, CAM_H_M, CAM_PITCH_DEG, CAM_HFOV_DEG, MAX_LOOKAHEAD_M))
             f.write("V_MAX=%.2f V_MIN=%.2f A_LAT=%.2f A_BRK=%.2f BLIND=%dms DRY=%s\n" % (
                 V_STRAIGHT_MAX, V_CORNER_MIN, A_LAT_MAX, A_BRAKE_PLAN, BLIND_MAP_CURVE_MS, str(DRY_RUN_NO_CHASSIS)))
-            f.write("PROFILE=P60-R1 K_FF=%.2f K_PP=%.2f K_PSI=%.2f K_Y=%.2f LD=%.2f..%.2f DIFF=%s REC=%.2f\n" % (
+            f.write("PROFILE=P45-R2 K_FF=%.2f K_PP=%.2f K_PSI=%.2f K_Y=%.2f LD=%.2f..%.2f DIFF=%s REC=%.2f\n" % (
                 K_FF, K_PP, K_ST_PSI, K_ST_Y, LD_MIN_M, LD_MAX_M, str(ENABLE_PROACTIVE_DIFF), RECOVER_DIFF_SPEED))
+            f.write("EDGE=%s EDGE_V=%.2f ASSIST_V=%.2f PULSE_MS=%d RELOCK=%d SWEEP=%.0f/%.0f\n" % (
+                str(EDGE_ASSIST), EDGE_SPEED, DIFF_ASSIST_SPEED, EDGE_PULSE_MS,
+                RECOVER_RELOCK_FRAMES, RECOVER_SWEEP_PRIMARY_DEG, RECOVER_SWEEP_REVERSE_DEG))
             f.write("MIN_GX=%.3f TOP_Y=%d MEM_KB=%d\n" % (geom.min_ground_x, geom.ground_top_y, free_kb))
             f.write("H_BANDS=%r\n" % (geom.h_bands,))
             f.write("V_BANDS=%r\n" % (geom.v_bands,))
@@ -1350,7 +1437,7 @@ class SDCardFlightLogger:
         line = (
             "%d,%d,%d,%d,%s,%d,%d,%d,%d,%d,%d,"
             "%.3f,%+.3f,%d,%+.4f,%+.1f,%+.2f,%+.2f,%+.2f,%.2f,"
-            "%.1f,%.1f,%d,%d,%d,%d,%d,%d,%d,%.3f,%+.3f,%.3f,%+.3f\n"
+            "%.1f,%.1f,%d,%d,%d,%d,%d,%d,%d,%.3f,%+.3f,%.3f,%+.3f,%s,%d,%d\n"
             % (
                 vframe.frame_id, t_rel, dt_ms, vframe.process_ms, ctrl.status, int(vframe.valid),
                 len(vframe.raw_px), len(vframe.obs_pts), len(ctrl.slam.map_pts),
@@ -1359,6 +1446,7 @@ class SDCardFlightLogger:
                 q.kappa_now, q.kappa_ff, q.kappa_peak_signed, q.d_peak,
                 vframe.bg_l_avg, vframe.thr_avg, vframe.glare_bands, vframe.h_mask, vframe.v_cnt,
                 nu, nv, fu, fv, nx, ny, fx, fy,
+                ctrl.guard, ctrl.edge_dir, ctrl.recover_dir if ctrl.lost_start_ms is not None else 0,
             )
         )
         if self.csv_max_bytes == 0 or (self.csv_bytes + len(line) <= self.csv_max_bytes):
@@ -1370,13 +1458,13 @@ class SDCardFlightLogger:
             since_img = time.ticks_diff(now_ms, self.last_img_ms)
             st_chg = (ctrl.status != self.prev_status)
             is_event = st_chg and (ctrl.status in (
-                "MAP_NAV", "DIFF_L", "DIFF_R", "MDIFF_L", "MDIFF_R",
+                "MAP_NAV", "EDGE_L", "EDGE_R", "DIFF_L", "DIFF_R", "MDIFF_L", "MDIFF_R",
                 "REC_L", "REC_R", "REV_L", "REV_R", "LOST_STOP",
             ))
             if (not self.saved_start) and (vframe.valid or vframe.frame_id >= 10):
                 should_snap = True
                 self.saved_start = True
-            elif is_event and since_img >= SD_IMG_COOLDOWN_MS:
+            elif (is_event or ctrl.guard in ("JUMP", "RESEED", "OPPOSITE", "CORNER")) and since_img >= SD_IMG_COOLDOWN_MS:
                 should_snap = True
             elif (abs(q.kappa_peak_abs) >= 2.6 or abs(q.e_psi) >= 0.35) and since_img >= SD_IMG_COOLDOWN_MS:
                 should_snap = True
@@ -1555,7 +1643,7 @@ def main():
         if sd_log is not None:
             sd_log.write_meta(geom, fkb)
         sd_tag = sd_log.run_tag if (sd_log is not None and sd_log.active) else "OFF"
-        print("# FINAL_READY P60-R1 VMAX=%.2f BANDS=%d MEM=%dKB SD=%s DRY=%s" % (
+        print("# FINAL_READY P45-R2 VMAX=%.2f BANDS=%d MEM=%dKB SD=%s DRY=%s" % (
             V_STRAIGHT_MAX, len(geom.h_bands), fkb, sd_tag, str(DRY_RUN_NO_CHASSIS)))
 
         while True:

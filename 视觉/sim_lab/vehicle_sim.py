@@ -30,7 +30,7 @@ class CameraModel:
         height=240,
         cam_x_m=0.145,
         cam_h_m=0.145,
-        pitch_deg=60.0,
+        pitch_deg=45.0,
         hfov_deg=60.0,
         max_range_m=0.72,
         tape_width_m=0.020,
