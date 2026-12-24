@@ -28,15 +28,16 @@ import time
 DRY_RUN_NO_CHASSIS = False
 
 # ==================== 活动 2：巡线 PID 整定参数 ====================
-# 已按本车 ±34° 1:1 舵机连杆与 0.45/0.06/0.03 轮速环标定
-# 适当提高 Kp/Kd：在远端 ROI 刚看到弯道时即提前打足转角，防止大弯转角不够冲出外侧
-LINE_KP = 0.0165
+# 直道低增益强阻尼 + 急弯分段增压，兼顾直道稳与急弯满舵（±34° 舵机限幅 0.59 rad）
+LINE_KP = 0.0060
 LINE_KI = 0.0
 LINE_KD = 0.0012
-DRIVE_SPEED = 0.22          # 正常巡线目标速度 (m/s)；活动 3 对比时保持恒定
-AUTO_CURVE_SLOWDOWN = False # False=严格恒速巡线（推荐！活动 3 远近对比效果更明显且符合同速要求）
-                            # True=弯道自动减速（注意：仅用于综合跑图，NEAR 模式下不会偷看远端）
-CURVE_MIN_SPEED = 0.13      # AUTO_CURVE_SLOWDOWN=True 时的弯道最低速 (m/s)
+ERROR_DEADBAND_DEG = 1.5    # 直道小误差死区（±1.5° 内不打舵，消除像素微抖）
+CURVE_BOOST_DEG = 15.0      # 超过此偏角启用急弯增压增益
+CURVE_KP_EXTRA = 0.014      # 仅作用于超出 CURVE_BOOST_DEG 的大偏角部分（约 40° 达 0.581 rad）
+DRIVE_SPEED = 0.12          # 正常巡线目标速度 (m/s)；活动 3 对比时保持恒定
+AUTO_CURVE_SLOWDOWN = True  # True=弯道自动减速（提高急弯循迹成功率；活动 3 严格恒速对比时可改 False）
+CURVE_MIN_SPEED = 0.06      # AUTO_CURVE_SLOWDOWN=True 时的弯道最低速 (m/s)
 START_LOCK_FRAMES = 3       # 静止起步前需连续稳定识别到黑线的帧数（防单帧噪点误动）
 
 # ==================== 活动 3：远近 ROI 与预瞄对比参数 ====================
@@ -73,10 +74,10 @@ CUSTOM_ROIS = (
 )
 
 # ==================== 活动 4：丢线回线策略参数 ====================
-RECOVER_HOLD_MS = 120       # 丢线初期短时大舵角过渡时长 (ms)，急弯更快切入差速回线
-RECOVER_TURN_MS = 2400      # 沿原方向差速急转寻线截止时间 (ms)
-RECOVER_REVERSE_MS = 2300   # 反向短时回扫截止时间 (ms)
-RECOVER_TIMEOUT_MS = 2600   # 超时彻底停车保护 (ms)
+RECOVER_HOLD_MS = 80        # 丢线初期短时减速+满舵过渡时长 (ms)，急弯更快切入差速回线
+RECOVER_TURN_MS = 2200      # 沿原方向差速急转寻线截止时间 (ms)
+RECOVER_REVERSE_MS = 4200   # 反向回扫截止时间 (ms)
+RECOVER_TIMEOUT_MS = 4500   # 超时彻底停车保护 (ms)
 RECOVER_TURN_SPEED = 0.16   # 急转模式两后轮目标速度绝对值 (m/s)
 
 
@@ -89,25 +90,27 @@ def recover_line(speed, steer, direction, lost_ms):
       direction : 框架记忆的原转向方向 (+1 左, -1 右, 0 无历史方向)
       lost_ms   : 本次连续丢线累计时间 (ms)
     """
-    # 超时安全停车：防止长时间找不到线失控
-    if lost_ms >= RECOVER_TIMEOUT_MS:
+    # 超时安全停车或丢线前静止：防止失控或盲目启动
+    if lost_ms >= RECOVER_TIMEOUT_MS or speed <= 0.0:
         return stop()
 
-    # 若从未记录到有效转向方向（如一上电就看不到线），直接安全停车
+    # 若无历史转向方向（如直道瞬断）：短时低速直爬探线，超时停车
     if direction == 0:
+        if lost_ms < 250:
+            crawl_v = limit(speed * 0.5, 0.04, 0.08)
+            return drive(crawl_v, 0.0)
         return stop()
 
-    # 阶段 1：刚丢线短时间内减速并加大原方向前轮转角，避免瞬间猛切原地急转
+    # 阶段 1：刚丢线短时间内减速并立刻沿原方向打满舵角，避免冲过弯心
     if lost_ms < RECOVER_HOLD_MS:
-        slow_v = limit(speed * 0.70, 0.06, MAX_SPEED)
-        hold_steer = direction * limit(max(abs(steer) * 1.25, 0.40), 0.25, MAX_STEER)
-        return drive(slow_v, hold_steer)
+        slow_v = limit(speed * 0.50, 0.05, 0.10)
+        return drive(slow_v, direction * MAX_STEER)
 
-    # 阶段 2：沿原转向方向执行原地/急弯反向差速回线
+    # 阶段 2：沿原转向方向执行急弯反向差速回线
     if lost_ms < RECOVER_TURN_MS:
         return turn(direction, RECOVER_TURN_SPEED)
 
-    # 阶段 3：若朝原方向转久仍未找到，短暂反向回扫（防入弯前误记反方向）
+    # 阶段 3：若朝原方向转久仍未找到，反向回扫（防入弯前误记反方向）
     if lost_ms < RECOVER_REVERSE_MS:
         return turn(-direction, RECOVER_TURN_SPEED)
 
@@ -247,14 +250,14 @@ LINE_WIDTH_SLOPE = 0.095   # 每向下 1 像素宽增 0.095 px
 MIN_WIDTH_ABS = 8          # 绝对最小宽度（2~5px 地板接缝彻底绝杀）
 MIN_WIDTH_RATIO = 0.45     # 非反光区完整黑线最小宽度比例
 GLARE_MIN_WIDTH_RATIO = 0.68  # 反光区内要求更严格宽度比例，剔除被高光啃掉一半的偏心残片
-MAX_WIDTH_RATIO = 4.2      # 最大宽度比例（兼容较宽黑道，剔除大面积阴影）
-MAX_WIDTH_ABS = 145
-MIN_AVG_THICKNESS = 6.5    # pixels / h 最小平均水平厚度（杀细斜线，兼顾远端细黑线）
-MIN_FILL_DENSITY = 0.36    # pixels / (w * h) 最小实心填充率
+MAX_WIDTH_RATIO = 7.5      # 最大宽度比例（兼容急弯横切黑线，剔除大面积阴影）
+MAX_WIDTH_ABS = 240
+MIN_AVG_THICKNESS = 5.5    # pixels / h 最小平均水平厚度（仍可剔除 2~4px 细接缝）
+MIN_FILL_DENSITY = 0.18    # pixels / (w * h) 最小实心填充率（兼容 55°~75° 大斜率急弯黑线）
 
 # 空间连续性与时间滤波参数
-MAX_ADJ_BAND_SLOPE = 2.6   # 相邻带允许最大 dx/dy（约 69° 急弯仍可跟踪）
-MAX_TEMPORAL_JUMP = 95.0   # 帧间最大中心跳变 (px)
+MAX_ADJ_BAND_SLOPE = 3.8   # 相邻带允许最大 dx/dy（兼容更急弯道跟踪）
+MAX_TEMPORAL_JUMP = 130.0  # 帧间最大中心跳变 (px)
 SMOOTH_ALPHA_STILL = 0.35  # 静止/直道微小变化平滑系数（强防抖）
 SMOOTH_ALPHA_MOVE = 0.78   # 快速转向时响应系数（低滞后）
 GLITCH_HOLD_FRAMES = 2     # 稳定锁定后允许抗瞬时单帧闪丢帧数
@@ -262,11 +265,11 @@ GLITCH_HOLD_FRAMES = 2     # 稳定锁定后允许抗瞬时单帧闪丢帧数
 # 底盘控制限幅与 PID 辅助参数
 MAX_SPEED = 0.70
 MAX_STEER = 0.59            # 限幅 33.8°（590 mrad <= 协议 600 mrad），兼顾大弯半径与轮胎不蹭车体
-MAX_STEER_STEP = 0.14       # 单帧最大转向变化量（rad/帧，约 8.0°/帧），大弯响应更快且不打齿
+MAX_STEER_STEP = 0.12       # 普通模式单帧最大转向变化量（rad/帧，直道平顺不晃）
 PID_INTEGRAL_LIMIT = 30.0
 PID_D_FILTER_ALPHA = 0.30
 PID_RESET_GAP_MS = 500
-DIRECTION_MEMORY_STEER = 0.001
+DIRECTION_MEMORY_STEER = 0.06
 
 # 显示与日志频率（优化实时帧率至 15~20 FPS）
 LCD_INTERVAL = 4
@@ -511,7 +514,7 @@ class AntiGlareLineVision:
         width_ratio_req = GLARE_MIN_WIDTH_RATIO if has_glare else MIN_WIDTH_RATIO
         min_w_full = max(MIN_WIDTH_ABS, exp_w * width_ratio_req)
         max_w_full = min(MAX_WIDTH_ABS, exp_w * MAX_WIDTH_RATIO)
-        min_px = max(70, int(min_w_full * bh * MIN_FILL_DENSITY))
+        min_px = max(55, int(min_w_full * bh * MIN_FILL_DENSITY))
 
         def eval_blobs(thr, is_rescue):
             blobs = img.find_blobs(
@@ -540,8 +543,8 @@ class AntiGlareLineVision:
                 avg_thick = float(px) / max(1, h)
                 if avg_thick < MIN_AVG_THICKNESS:
                     continue
-                # 3. 垂直覆盖率与填充密度门控（杀碎斑点/空心框）
-                if h < bh * 0.45:
+                # 3. 垂直覆盖率与填充密度门控（杀碎斑点/空心框，放宽以尽早捕获入弯斜线角点）
+                if h < bh * 0.30:
                     continue
                 density = float(px) / max(1, w * h)
                 if density < MIN_FILL_DENSITY:
@@ -838,7 +841,14 @@ class CarController:
             if LINE_KD:
                 raw = (error - self.previous_error) / dt
                 derivative += PID_D_FILTER_ALPHA * (raw - derivative)
-        p = LINE_KP * error
+        if abs(error) <= ERROR_DEADBAND_DEG:
+            p_err = 0.0
+        else:
+            p_err = (error - ERROR_DEADBAND_DEG) if error > 0 else (error + ERROR_DEADBAND_DEG)
+        p = LINE_KP * p_err
+        if abs(error) > CURVE_BOOST_DEG:
+            extra_err = (error - CURVE_BOOST_DEG) if error > 0 else (error + CURVE_BOOST_DEG)
+            p += CURVE_KP_EXTRA * extra_err
         d = LINE_KD * derivative
         total = p + LINE_KI * integral + d
         change = LINE_KI * (integral - self.integral)
@@ -880,12 +890,13 @@ class CarController:
 
     def send(self, command):
         command = checked_command(command)
-        # 转向变化率限幅：防止单帧转向大幅突变造成舵机打齿
-        delta = command.steer - self.last_command.steer
-        if delta > MAX_STEER_STEP:
-            command = MotionCommand(command.speed, self.last_command.steer + MAX_STEER_STEP, command.mode)
-        elif delta < -MAX_STEER_STEP:
-            command = MotionCommand(command.speed, self.last_command.steer - MAX_STEER_STEP, command.mode)
+        # 仅在普通巡线模式下限制单帧转向变化率；急转回线模式立即满舵响应
+        if command.mode == MODE_NORMAL:
+            delta = command.steer - self.last_command.steer
+            if delta > MAX_STEER_STEP:
+                command = MotionCommand(command.speed, self.last_command.steer + MAX_STEER_STEP, command.mode)
+            elif delta < -MAX_STEER_STEP:
+                command = MotionCommand(command.speed, self.last_command.steer - MAX_STEER_STEP, command.mode)
         frame = self.make_frame(command.speed, command.steer, command.mode)
         self.last_frame = frame
         # DRY_RUN 模式下绝不向底盘串口发送运动帧！
@@ -911,16 +922,18 @@ class CarController:
     def compute_target_speed(self, result):
         if not AUTO_CURVE_SLOWDOWN:
             return DRIVE_SPEED
+        low_v = min(DRIVE_SPEED, CURVE_MIN_SPEED)
+        high_v = max(DRIVE_SPEED, CURVE_MIN_SPEED)
         err_abs = abs(result.angle_deg) if result.angle_deg is not None else 0.0
         # NEAR 模式下绝不偷看远端 curve_deg 提前减速，避免掩盖近预瞄特性
         if LOOK_MODE == "NEAR":
             severity = max(0.0, (err_abs - 12.0) / 30.0)
         else:
             curv_abs = abs(result.curve_deg)
-            severity = max(0.0, (err_abs - 10.0) / 30.0, (curv_abs - 12.0) / 30.0)
+            severity = max(0.0, (err_abs - 8.0) / 28.0, (curv_abs - 10.0) / 28.0)
         severity = limit(severity, 0.0, 1.0)
-        v = DRIVE_SPEED - severity * (DRIVE_SPEED - CURVE_MIN_SPEED)
-        return limit(v, CURVE_MIN_SPEED, DRIVE_SPEED)
+        v = high_v - severity * (high_v - low_v)
+        return limit(v, low_v, high_v)
 
     def update(self, result):
         now = time.ticks_ms()
@@ -941,8 +954,11 @@ class CarController:
             command = self.send(make_command(target_v, steer))
             self.last_tracking = MotionCommand(command.speed, command.steer)
             self.last_error = result.angle_deg
-            if abs(command.steer) > DIRECTION_MEMORY_STEER:
+            if abs(command.steer) >= DIRECTION_MEMORY_STEER:
                 self.last_direction = 1 if command.steer > 0 else -1
+            elif result.angle_deg is not None and abs(result.angle_deg) >= 6.0:
+                # 误差为正（黑线在右）-> 右转(-1)；误差为负（黑线在左）-> 左转(+1)
+                self.last_direction = -1 if result.angle_deg > 0 else 1
             self.status = "TRACK"
             self.error_text = ""
             return command
