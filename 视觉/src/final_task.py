@@ -34,16 +34,16 @@ IMAGE_RIGHT_IS_CAR_RIGHT = True
 # 车体物理参数（与 STM32 固件一致）
 WHEELBASE_M = 0.144
 TRACK_M = 0.124
-MAX_SPEED = 0.70
+MAX_SPEED = 1.00
 MAX_STEER = 0.590
 SERVO_SLEW_RAD_S = 3.1416
 MOTOR_RAMP_MPS2 = 2.62
 
-# P45-R3：45° 俯视标定 + 提前弯前制动与提前入弯。
-V_STRAIGHT_MAX = 0.36
-V_CORNER_MIN = 0.17
-A_LAT_MAX = 0.42
-A_BRAKE_PLAN = 0.90
+# P45-R3 (再 +50% 高速版)：45° 俯视标定 + 提前弯前制动与提前入弯。
+V_STRAIGHT_MAX = 0.81
+V_CORNER_MIN = 0.42
+A_LAT_MAX = 2.00
+A_BRAKE_PLAN = 2.25
 START_LOCK_FRAMES = 2
 
 # 加强曲率前馈与前视预瞄，并在入弯时放松横向拉回，提前入弯。
@@ -93,11 +93,11 @@ RECOVER_DIFF_SPEED = 0.20    # 兼容 meta.txt 日志字段
 RECOVER_SWEEP_PRIMARY_DEG = 220.0
 RECOVER_SWEEP_REVERSE_DEG = 0.0
 # 丢线阿克曼揉库（K-turn）寻线参数：短前 → 停轮预打舵 → 长退，始终朝消失侧叠加转角
-KTURN_SPEED = 0.22
-KTURN_FIRST_FWD_MS = 480
-KTURN_FWD_MS = 700
-KTURN_REV_MS = 850
-KTURN_PAUSE_MS = 300
+KTURN_SPEED = 0.50
+KTURN_FIRST_FWD_MS = 750
+KTURN_FWD_MS = 460
+KTURN_REV_MS = 420
+KTURN_PAUSE_MS = 260
 RECOVER_TIMEOUT_MS = 6000
 RECOVER_RELOCK_FRAMES = 2
 EDGE_ASSIST = False
@@ -105,7 +105,7 @@ EDGE_COOLDOWN_MS = 240
 EDGE_OFFSET_PX = 52
 EDGE_PULSE_MS = 140
 EDGE_TRIGGER_RAD = 0.34
-EDGE_SPEED = 0.16
+EDGE_SPEED = 0.27
 EDGE_STEER_MIN = 0.22
 
 # K210 视觉与循环参数
@@ -1234,7 +1234,7 @@ class ApexRaceController:
                     self.status = "MDIFF_L" if self.diff_dir > 0 else "MDIFF_R"
                     return self.send(diff_command(self.diff_dir, DIFF_ASSIST_SPEED))
                 self.status = "MAP_NAV"
-                return self.send(MotionCommand(clamp(self._compute_race_speed(q) * 0.88, V_CORNER_MIN, 0.34),
+                return self.send(MotionCommand(clamp(self._compute_race_speed(q) * 0.88, V_CORNER_MIN, 0.75),
                                                self._compute_lateral_steer(q, dt_s), 0))
             # 超过极短盲推窗口：清空漂移 SLAM 地图，进入阿克曼揉库（短前 → 停轮换舵 → 长退）
             self.diff_active = False

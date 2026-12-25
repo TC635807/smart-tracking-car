@@ -7,7 +7,7 @@
   *            [0] 0x7B  帧头
   *            [1] 0xA5  协议标志 CAMERA_PROTOCOL_TAG
   *            [2] mode  0=正常巡线, 1=右急转差速, 2=左急转差速
-  *            [3] vxH   目标速度高位（有符号 int16，单位 mm/s，范围 -700..+700）
+  *            [3] vxH   目标速度高位（有符号 int16，单位 mm/s，范围 -1000..+1000）
   *            [4] vxL   目标速度低位
   *            [5] 0x00  保留（必须为 0）
   *            [6] 0x00  保留（必须为 0）
@@ -38,7 +38,7 @@ extern "C" {
 #define CAMERA_FRAME_TAIL          0x7Du
 #define CAMERA_BYTE_TIMEOUT_MS     50u
 #define CAMERA_LINK_TIMEOUT_MS     1000u   /* 1秒未收到新帧自动安全停车，防止失联飞车 */
-#define CAMERA_MAX_SPEED_MMPS      700
+#define CAMERA_MAX_SPEED_MMPS      1000
 #define CAMERA_MAX_STEER_MRAD      600
 #define CAMERA_MAX_STEER_RAD       0.60f
 #define CAMERA_RX_BUF_SIZE         128u

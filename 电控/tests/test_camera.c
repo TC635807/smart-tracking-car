@@ -83,10 +83,10 @@ int main(void)
   assert(st.rx_frames == 3 && st.bad_frames > 0);
   assert(st.mode == CAMERA_MODE_RIGHT);
 
-  /* 5. Out-of-range speed (>700 or <-700 mm/s) or steer (>600 mrad) rejected */
-  build_frame(f, CAMERA_MODE_NORMAL, 800, 0);
+  /* 5. Out-of-range speed (>1000 or <-1000 mm/s) or steer (>600 mrad) rejected */
+  build_frame(f, CAMERA_MODE_NORMAL, 1100, 0);
   assert(feed_all(f, 11, &t) == 0);
-  build_frame(f, CAMERA_MODE_NORMAL, -800, 0);
+  build_frame(f, CAMERA_MODE_NORMAL, -1100, 0);
   assert(feed_all(f, 11, &t) == 0);
   build_frame(f, CAMERA_MODE_NORMAL, 100, 650);
   assert(feed_all(f, 11, &t) == 0);

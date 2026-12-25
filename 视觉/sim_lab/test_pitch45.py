@@ -44,9 +44,14 @@ class TestTurnDirection(unittest.TestCase):
                 cmd = self.step(*[(160 + sign * (u - 160), v) for u, v in points])
                 if i >= 5:
                     self.assertEqual(self.ctrl.vision_exit_dir, sign)
+                    self.assertEqual(self.ctrl.recover_dir, sign)
                     self.assertEqual(cmd.mode, car.MODE_NORMAL)
-                    self.assertGreater(sign * cmd.steer, 0)
-                    self.assertGreater(cmd.speed, 0)
+                    if self.ctrl.status.startswith("KT_FWD_"):
+                        self.assertGreater(sign * cmd.steer, 0)
+                        self.assertGreater(cmd.speed, 0)
+                    else:
+                        self.assertLess(sign * cmd.steer, 0)
+                        self.assertLessEqual(cmd.speed, 0)
                     self.assertFalse(self.ctrl.slam.map_pts)
             self.assertEqual(self.ctrl.guard, "CORNER")
 
